@@ -2,6 +2,7 @@
 from collections import defaultdict
 from datetime import timedelta
 
+from django.db.models.functions import TruncDate
 from django.db.models import Count, Exists, F, OuterRef, Q
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
@@ -536,6 +537,25 @@ def _spark(club_q, start, end):
     return out
 
 
+def _heat(club_q, weeks=12):
+    """Daily activity for the last `weeks` whole weeks (Mon..Sun columns, ending this week):
+    coupons issued + friends registered + Day 1/2 visits + trial days marked."""
+    today = timezone.localdate()
+    first = today - timedelta(days=today.weekday()) - timedelta(weeks=weeks - 1)
+    counts = defaultdict(int)
+
+    def add(qs, field="created_at"):
+        for day, n in qs.filter(**{f"{field}__date__gte": first}).annotate(on=TruncDate(field)).values("on").annotate(n=Count("id")).values_list("on", "n"):
+            counts[day] += n
+    add(CouponIssue.objects.filter(**club_q))
+    add(ReferralVisit.objects.filter(**club_q))
+    add(Redemption.objects.filter(is_void=False, **club_q))
+    for k in (1, 2, 3):
+        add(Trial.objects.filter(**club_q, **{f"day{k}": True}), f"day{k}_at")
+    days = [(first + timedelta(days=i)) for i in range(weeks * 7)]
+    return {"start": d(first), "today": d(today), "days": [counts.get(x, 0) if x <= today else None for x in days]}
+
+
 def _top_inviters(club_q, start, end, admin):
     visits = _between(ReferralVisit.objects.filter(issue__isnull=False, **club_q), "created_at", start, end).select_related("issue__customer", "visitor", "club")
     agg = defaultdict(lambda: {"friends": 0, "converted": 0})
@@ -624,6 +644,7 @@ def dash(request):
         "spark": _spark(club_q, start, end),
         "funnel": _cohort(club_q, start, end),
         "top_inviters": _top_inviters(club_q, start, end, admin=not club),
+        "heat": _heat(club_q),
     }
     if club:
         steps = _setup(club)
@@ -702,7 +723,10 @@ def _admin_extras(start, end):
     units = dict(CouponUnit.objects.values_list("status").annotate(n=Count("id")).values_list("status", "n"))
     rows.sort(key=lambda r: (not r["is_active"], -(r["conversion"] or -1), -r["visits"]))
     active = [c for c in clubs if c.is_active]
-    return {"clubs": rows, "attention": attention[:8],
+    used = CouponIssue.objects.filter(visit__isnull=False).count()
+    expired = CouponIssue.objects.filter(visit__isnull=True, expires_on__lt=today).count()
+    return {"clubs": rows, "attention": attention[:60],
             "inventory": {"printed": sum(units.values()), "with_clubs": units.get("ALLOCATED", 0), "issued": units.get("ISSUED", 0),
-                          "free": units.get("FREE", 0), "batches": PrintBatch.objects.count()},
+                          "free": units.get("FREE", 0), "batches": PrintBatch.objects.count(),
+                          "used": used, "expired": expired, "waiting": max(0, units.get("ISSUED", 0) - used - expired)},
             "logins": {"seen": logged_week, "total": len(active)}}

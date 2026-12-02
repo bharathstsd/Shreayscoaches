@@ -1,3 +1,4 @@
+import { CoachBoard, FlowHero, Heatmap, Inventory, Inviters as Inviters2, KpiTiles, Leaderboard, Pulse, Signals, StockGauge } from "./Dash";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { copyText, Field, fmtDate, Icon, Loading, Sheet, useAction, useLoad, useToast } from "../ui";
@@ -166,52 +167,19 @@ export function AdminOverview({ ctx }) {
     <>
       <div className="head"><div><p className="eyebrow">Network · {rangeLabel(range)}</p><h1 className="pg">Good {greet()}, {first}</h1></div><RangeChips value={range} onChange={pick} /></div>
       {!data ? <Loading /> : <>
-        {data.attention.length > 0 && (
-          <div className="att">
-            {data.attention.map((a, i) => (
-              <button key={i} className={"attc " + (a.level === "bad" ? "bad" : a.level === "info" ? "info" : "")}
-                onClick={() => a.kind === "resets" ? ctx.go("resets") : a.kind === "stock" ? ctx.go("allocate", a.club) : a.kind === "start_many" ? ctx.go("clubs") : ctx.go("club", a.club)}>
-                <Icon name={a.kind === "resets" ? "key" : a.kind === "stock" ? "coupon" : a.kind.startsWith("start") ? "users" : "alert"} size={20} color={a.level === "bad" ? "#9B3530" : a.level === "info" ? "#0F5B48" : "#9A6A12"} />
-                <span><b>{a.title}</b><span>{a.text}</span></span>
-              </button>
-            ))}
+        <Signals items={data.attention} ctx={ctx} />
+        <FlowHero rows={data.funnel} period={rangeLabel(range)} dark />
+        <KpiTiles data={data} label={rangeLabel(range).toLowerCase()} />
+        <div className="g2 dx-wide">
+          <Leaderboard clubs={data.clubs} ctx={ctx} />
+          <div className="dx-stack">
+            <Inventory inv={data.inventory} ctx={ctx} />
+            <Pulse seen={data.logins.seen} total={data.logins.total} ctx={ctx} />
           </div>
-        )}
-        <Kpis data={data} />
-        <div className="g2">
-          <section className="panel">
-            <div className="head"><h2 className="sec">Club ranking</h2><span className="muted">Ranked by trial → CVC</span></div>
-            {data.clubs.length === 0 ? <p className="muted">No clubs yet. Add one in Clubs or Import from Excel.</p> : (
-              <div className="tw"><table><thead><tr><th /><th>Club</th><th className="r">Visits</th><th className="r">Day 2</th><th className="r">CVC</th><th>Trial → CVC</th><th className="r">Stock</th></tr></thead><tbody>
-                {data.clubs.map((c, i) => (
-                  <tr key={c.id} className="click" onClick={() => ctx.go("club", c.id)}>
-                    <td><span className={"rank" + (i < 3 && c.conversion != null ? " g" : "")}>{i + 1}</span></td>
-                    <td><b style={{ fontWeight: 500 }}>{c.name}</b> {!c.is_active && <span className="pill bad">Disabled</span>}<br /><span className="muted">{[c.city, c.mine ? "your club" : c.owner || "no owner yet"].filter(Boolean).join(" · ")}</span></td>
-                    <td className="r num">{c.visits}</td><td className="r num">{c.d2}</td><td className="r num">{c.cvc}</td>
-                    <td><span className="mb"><span className="bar2"><i style={{ width: (c.conversion || 0) + "%" }} /></span><span className="num" style={{ fontSize: 13 }}>{c.conversion == null ? "—" : c.conversion + "%"}</span></span></td>
-                    <td className="r">{c.stock < 20 && c.is_active ? <span className="pill bad">{c.stock}</span> : <span className="num">{c.stock}</span>}</td>
-                  </tr>
-                ))}
-              </tbody></table></div>
-            )}
-          </section>
-          <section className="panel"><h2 className="sec">Coupons issued this period</h2><Funnel rows={data.funnel} /><p className="hint">Follows only the coupons issued in this period, through to their friends joining CVC, so every step is a share of the one above it.</p></section>
         </div>
-        <div className="g3">
-          <section className="panel"><p className="eyebrow">Coupon inventory</p>
-            <div className="gauge"><Ring value={data.inventory.printed ? (data.inventory.printed - data.inventory.free) / data.inventory.printed : 0} /><div><div className="bn num">{data.inventory.printed.toLocaleString("en-IN")}</div><span className="muted">printed in {data.inventory.batches} batch{data.inventory.batches === 1 ? "" : "es"}</span></div></div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13 }}>
-              <div className="lrow"><span>With clubs, not issued</span><b className="num">{data.inventory.with_clubs}</b></div>
-              <div className="lrow"><span>Issued to customers</span><b className="num">{data.inventory.issued}</b></div>
-              <div className="lrow"><span>Not allocated yet</span><b className="num">{data.inventory.free}</b></div>
-            </div>
-            <button className="btn ghost sm" onClick={() => ctx.go("coupons")}>Manage coupons</button>
-          </section>
-          <section className="panel"><p className="eyebrow">Top inviters</p><Inviters list={data.top_inviters} ctx={ctx} /></section>
-          <section className="panel"><p className="eyebrow">Club Owner logins · last 7 days</p>
-            <div className="gauge"><div className="bn num">{data.logins.seen}<span style={{ fontSize: 22, color: "var(--faint)" }}> / {data.logins.total}</span></div><span className="muted">active clubs whose Owner logged in</span></div>
-            <button className="btn ghost sm" onClick={() => ctx.go("audit")}>See login activity</button>
-          </section>
+        <div className="g2">
+          <Heatmap heat={data.heat} title="Network activity" />
+          <Inviters2 list={data.top_inviters} />
         </div>
       </>}
     </>
@@ -238,22 +206,16 @@ export function ClubHome({ ctx }) {
       {data && !data.setup_done && <Setup ctx={ctx} steps={data.setup} />}
       <Desk ctx={ctx} onChange={reload} />
       {!data ? <Loading /> : <>
-        <div className="g2">
+        <div className="g2 dx-wide">
           <TodayPanel ctx={ctx} t={data.today} />
-          <section className="panel"><h2 className="sec">Coupons issued this period</h2><Funnel rows={data.funnel} /><p className="hint">Follows the coupons issued in this period: how many friends came, finished both visits, started a trial and joined CVC. Each % compares a step with the one above.</p></section>
+          <StockGauge stock={data.stock} />
         </div>
-        <Kpis data={data} />
+        <FlowHero rows={data.funnel} period={rangeLabel(range)} dark={false} />
+        <KpiTiles data={data} label={rangeLabel(range).toLowerCase()} />
         <div className="g3">
-          <section className="panel"><p className="eyebrow">Coupon stock</p>
-            <div className="gauge"><Ring value={Math.min(1, data.stock.stock / Math.max(50, data.stock.issued_30 * 2))} color="#B48A2C" /><div><div className="bn num">{data.stock.stock}</div><span className="muted">left{data.stock.days_left != null ? ` · about ${data.stock.days_left} days at this pace` : ""}</span></div></div>
-            <div className="muted">{data.stock.batches.map((b) => `${b.batch} #${b.first} – #${b.last}`).join(" · ") || "No coupons yet. The Super Admin allocates a range."}{data.stock.valid_days.length ? ` · valid ${data.stock.valid_days.join(" / ")} days after issue` : ""}</div>
-          </section>
-          <section className="panel"><p className="eyebrow">Coach ranking</p>
-            {data.coaches.length === 0 ? <p className="muted">No coaches yet.</p> : data.coaches.slice(0, 6).map((c, i) => (
-              <div key={c.id} className="lrow"><span className={"rank" + (i === 0 && c.cvc ? " g" : "")}>{i + 1}</span><span className="t"><b style={{ fontWeight: 500 }}>{c.name}</b><i>{c.issued} coupons · {c.trials} trials</i></span><span className={"pill " + (c.cvc ? "good" : "grey")}>{c.cvc} CVC</span></div>
-            ))}
-          </section>
-          <section className="panel"><p className="eyebrow">Top inviters</p><Inviters list={data.top_inviters} ctx={ctx} /><button className="btn ghost sm" onClick={() => ctx.go("tree")}>See referral trees</button></section>
+          <Heatmap heat={data.heat} title="Club activity" />
+          <CoachBoard coaches={data.coaches} />
+          <Inviters2 list={data.top_inviters} />
         </div>
       </>}
     </>
