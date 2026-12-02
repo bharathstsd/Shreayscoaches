@@ -6,6 +6,7 @@ import { Allocate, AuditLog, ClubDetail, Clubs, Coupons, ImportExcel, Resets } f
 import { Customer } from "./screens/Customers";
 import { Cvc, Launch, More, Tree, Trials, Weekly } from "./screens/Club";
 import { Users } from "./screens/Users";
+import { PwaBar, useInstall } from "./pwa";
 import { AdminOverview, ClubHome, CoachesList, CustomersList, DeskPage, ReferralsList, SearchOverlay } from "./screens/V2";
 
 // Pages per workspace. The Admin console looks after every club; a club workspace is where coupons, visitors and programs are recorded.
@@ -48,13 +49,25 @@ function Shell() {
   const [menu, setMenu] = useState(null);       // "ws" | "me" | null
   const [search, setSearch] = useState(false);
   const [clubQ, setClubQ] = useState("");
+  const inst = useInstall();
 
   const logoutLocal = useCallback(() => { setToken(null); setUser(null); }, []);
   useEffect(() => { setUnauthorizedHandler(logoutLocal); }, [logoutLocal]);
-  useEffect(() => {
-    if (!hasToken()) return;
-    api("auth/me").then(setUser).catch(() => setToken(null)).finally(() => setBooting(false));
+  const [bootErr, setBootErr] = useState(false);
+  const boot = useCallback(() => {
+    if (!hasToken()) { setBooting(false); return; }
+    setBooting(true); setBootErr(false);
+    api("auth/me").then(setUser)
+      // only a rejected login logs out; no connection keeps you logged in and retries
+      .catch((e) => { if (e.status === 401 || e.status === 403) setToken(null); else setBootErr(true); })
+      .finally(() => setBooting(false));
   }, []);
+  useEffect(() => { boot(); }, [boot]);
+  useEffect(() => {
+    if (!bootErr) return;
+    window.addEventListener("online", boot);
+    return () => window.removeEventListener("online", boot);
+  }, [bootErr, boot]);
   useEffect(() => {
     const f = () => setRoute(parseHash());
     window.addEventListener("hashchange", f);
@@ -77,11 +90,20 @@ function Shell() {
   const back = useCallback(() => { if (window.history.length > 1) window.history.back(); else go(""); }, [go]);
 
   if (booting) return <div className="app"><Loading /></div>;
+  if (bootErr && !user) return (
+    <div className="app"><PwaBar loggedIn={false} /><div className="offline-screen">
+      <Icon name="leaf" size={44} color="#B48A2C" width={1.3} />
+      <h1 className="pg">You're offline</h1>
+      <p className="muted">Shreyas Coupons needs the internet to show live coupon and customer data. You're still logged in, and it will open by itself when the connection is back.</p>
+      <button className="btn" style={{ width: "auto" }} onClick={boot}>Try again</button>
+    </div></div>
+  );
   if (!user) {
     return (
-      <div className="app"><Login onLogin={(u) => {
+      <div className="app"><PwaBar loggedIn={false} /><Login onLogin={(u) => {
         // One login for everyone. A Super Admin returns to the workspace they used last (Admin console the first time).
-        setUser(u); go("");
+        // Opened from a home-screen shortcut (e.g. #desk)? keep that page.
+        setUser(u); if (!CLUB_PAGES[route.name] || ADMIN_PAGES[route.name]) go("");
       }} /></div>
     );
   }
@@ -92,7 +114,8 @@ function Shell() {
   const role = user.role, isAdmin = role === "ADMIN";
   const owned = user.owned_clubs || [];
   // Club Owners and Supervisors always work in their own club. The Super Admin picks a workspace.
-  const curWs = isAdmin ? (ws === "admin" || clubs.some((c) => String(c.id) === ws) || owned.some((c) => String(c.id) === ws) ? ws : "admin") : String(user.club);
+  let curWs = isAdmin ? (ws === "admin" || clubs.some((c) => String(c.id) === ws) || owned.some((c) => String(c.id) === ws) ? ws : "admin") : String(user.club);
+  if (isAdmin && curWs === "admin" && owned.length && CLUB_PAGES[route.name] && !ADMIN_PAGES[route.name]) curWs = String(owned[0].id);   // home-screen shortcut
   const inClub = curWs !== "admin";
   const club = inClub ? curWs : "";
   const clubRec = isAdmin ? (clubs.find((c) => String(c.id) === club) || owned.find((c) => String(c.id) === club)) : { id: user.club, name: user.club_name };
@@ -160,6 +183,7 @@ function Shell() {
       {menu === "me" && (
         <div className="menu right" role="menu">
           <div className="h">{user.first_name || user.username}</div>
+          {inst.mode && <button onClick={() => { setMenu(null); inst.install(); }}><Icon name="download" size={18} /><span className="t"><b>Install app</b><i>{inst.mode === "ios" ? "Add to your Home Screen" : "On this device"}</i></span></button>}
           <button onClick={() => { setMenu(null); go("password"); }}><Icon name="key" size={18} /><span className="t"><b>Change password</b></span></button>
           <button onClick={() => { setMenu(null); api("auth/logout", { method: "POST" }).catch(() => {}); logoutLocal(); }}><Icon name="out" size={18} /><span className="t"><b>Log out</b></span></button>
         </div>
@@ -182,6 +206,8 @@ function Shell() {
       </div>
       <nav className="tabs" aria-label="Main">{navBtns(tabs)}</nav>
       {search && <SearchOverlay ctx={ctx} onClose={() => setSearch(false)} />}
+      <PwaBar loggedIn />
+      {inst.help}
     </div>
   );
 }

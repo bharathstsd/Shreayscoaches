@@ -552,3 +552,21 @@ td.clip{max-width:200px;overflow:hidden;text-overflow:ellipsis}
 @container app (min-width:900px){.dx-stack{gap:20px}}
 .g2.dx-wide{align-items:start}
 @container app (min-width:900px){.g2.dx-wide{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+
+/* ---- installable app: offline bar, update / install prompts ---- */
+.pwa-off{position:absolute;left:0;right:0;top:0;z-index:70;display:flex;align-items:center;justify-content:center;gap:8px;padding:calc(6px + env(safe-area-inset-top,0px)) 16px 6px;background:var(--rose);color:#fff;font-size:13px;font-weight:500;text-align:center}
+.pwa-toast{position:absolute;z-index:65;left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:16px;background:var(--paper);border:1px solid var(--line);box-shadow:0 14px 40px -12px rgba(15,40,33,.35);font-size:13.5px;animation:pwaIn .25s ease-out}
+.pwa-toast > span:not(.acts){flex:1 1 180px;min-width:0}
+.pwa-toast .muted{font-size:12.5px}
+.pwa-toast img{border-radius:10px;flex:none}
+.pwa-toast .acts{display:flex;gap:8px;margin-left:auto}
+@container app (min-width:900px){.pwa-toast{left:auto;right:24px;bottom:24px;max-width:420px}}
+@keyframes pwaIn{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}
+.ios-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.ios-steps li{display:flex;gap:12px;align-items:center;font-size:14.5px}
+.ios-steps li svg{vertical-align:-3px;color:#2D7BF6}
+.ios-steps .n{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--gold-soft);color:var(--gold-ink);font-weight:600}
+/* installed app: keep content clear of the status bar (black-translucent on iPhone) */
+@media (display-mode: standalone){.top{padding-top:env(safe-area-inset-top,0px);height:calc(64px + env(safe-area-inset-top,0px))}}
+.offline-screen{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:32px max(24px,env(safe-area-inset-left,0px))}
+.offline-screen p{max-width:42ch;margin:0}
