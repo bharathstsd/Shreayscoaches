@@ -48,6 +48,7 @@ class User(AbstractUser):
     upline_mobile = models.CharField(max_length=15, blank=True)
     upline_herbalife_id = models.CharField(max_length=40, blank=True)
     must_change_password = models.BooleanField(default=False)
+    hide_guide = models.BooleanField(default=False)          # "Don't show the guide again"
     temp_password_expires = models.DateTimeField(null=True, blank=True)
 
     class Meta:

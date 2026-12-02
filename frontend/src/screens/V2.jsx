@@ -251,7 +251,7 @@ function TodayPanel({ ctx, t }) {
   if (t.weekly_due.count) items.push({ k: "w", ic: "scale", tone: "y", title: `${t.weekly_due.count} weekly check-up${t.weekly_due.count > 1 ? "s" : ""} due`, sub: t.weekly_due.names.join(", ") + (t.weekly_due.count > 4 ? "…" : ""), btn: "Record", fn: () => ctx.go("weekly") });
   if (t.expiring) items.push({ k: "e", ic: "alert", tone: "r", title: `${t.expiring} coupon${t.expiring > 1 ? "s" : ""} expire this week`, sub: "Issued, but no friend has visited yet", btn: "See", fn: () => ctx.go("referrals", "Waiting") });
   return (
-    <section className="panel">
+    <section className="panel" data-tour="today">
       <div className="head"><h2 className="sec">Today</h2><span className="muted">{new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}</span></div>
       {items.length === 0 ? <p className="muted">Nothing waiting. Day 2 visits, trial attendance, weekly check-ups and expiring coupons will show up here.</p> : (
         <div>{items.slice(0, 8).map((i) => (
@@ -304,7 +304,7 @@ function Desk({ ctx, initial, onChange }) {
       <section className="desk">
         <p className="eyebrow">Coupon desk</p>
         <h2>Type the number on the coupon in front of you</h2>
-        <form className="deskin" onSubmit={(e) => { e.preventDefault(); setFlash(null); lookup(num); }}>
+        <form className="deskin" data-tour="desk" onSubmit={(e) => { e.preventDefault(); setFlash(null); lookup(num); }}>
           <label className="pre" htmlFor="dn"><span>#</span><input ref={inp} id="dn" inputMode="numeric" placeholder="e.g. 35" value={num} onChange={(e) => setNum(e.target.value)} autoComplete="off" aria-label="Coupon number" /></label>
           <button className="btn" disabled={loading}>{loading ? <span className="spin" /> : "Go"}</button>
         </form>
@@ -643,7 +643,7 @@ export function CustomersList({ ctx }) {
   const Next = ({ c }) => c.next ? <span className={c.urgent ? "nxt on" : "nxt"}>{c.urgent && <i className="ndot" />}{c.next}</span> : <span className="muted">—</span>;
   return (
     <>
-      <div className="head" ref={top}><div><p className="eyebrow">{ctx.clubName}</p><h1 className="pg">Customers</h1></div><button className="btn" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New customer</button></div>
+      <div className="head" ref={top}><div><p className="eyebrow">{ctx.clubName}</p><h1 className="pg">Customers</h1></div><button className="btn" data-tour="new-customer" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New customer</button></div>
       <section className="fbar">
         <div className="top2">
           <label className="sinp" htmlFor="fq"><Icon name="search" size={18} /><input id="fq" placeholder="Search name or mobile" value={f.q} onChange={(e) => set("q", e.target.value)} autoComplete="off" /></label>
@@ -653,7 +653,7 @@ export function CustomersList({ ctx }) {
           <select className="sel" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}><option value="joined">Newest first</option><option value="-joined">Oldest first</option><option value="name">Name A–Z</option><option value="-name">Name Z–A</option><option value="invited">Most friends invited</option></select>
         </div>
         <div className="fchips" role="group" aria-label="Stage">
-          {STAGES.map(([s, l]) => <button key={s || "all"} className={"chip" + (f.stage === s ? " on" : "") + (s === "Action" ? " act" : "")} onClick={() => set("stage", s)}>{l}{data && <span className="n">{data.counts[s || "All"]}</span>}</button>)}
+          {STAGES.map(([s, l]) => <button key={s || "all"} data-tour={"stage-" + (s || "all")} className={"chip" + (f.stage === s ? " on" : "") + (s === "Action" ? " act" : "")} onClick={() => set("stage", s)}>{l}{data && <span className="n">{data.counts[s || "All"]}</span>}</button>)}
         </div>
         <Applied items={[["q", "Search", dq], ["stage", "Stage", f.stage === "Action" ? "Needs action today" : f.stage], ["coach", "Coach", f.coach && coachName(f.coach)], ["joined", "Joined", JOINED[f.joined]], ["source", "Came", SOURCE_LABEL[f.source]]]} clear={clear} />
       </section>

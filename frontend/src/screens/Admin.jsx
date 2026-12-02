@@ -17,7 +17,7 @@ export function Clubs({ ctx }) {
   return (
     <>
       <div className="head"><div><p className="eyebrow">Admin console</p><h1 className="pg">Nutrition clubs</h1></div>
-        <div className="rowflex"><button className="btn ghost" style={{ width: "auto" }} onClick={() => ctx.go("import")}>Import from Excel</button><button className="btn" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New club</button></div></div>
+        <div className="rowflex" data-tour="club-actions"><button className="btn ghost" style={{ width: "auto" }} onClick={() => ctx.go("import")}>Import from Excel</button><button className="btn" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New club</button></div></div>
       <label className="sinp" htmlFor="clubSearch"><Icon name="search" size={18} /><input id="clubSearch" placeholder="Search clubs, cities or owners" value={q} onChange={(e) => setQ(e.target.value)} /></label>
       <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))" }}>
         {list.map((c) => (
@@ -236,7 +236,7 @@ export function Coupons({ ctx }) {
     <>
       <div className="seg" style={{ maxWidth: 420 }} role="tablist">
         <button role="tab" aria-selected={tab === "ranges"} className={tab === "ranges" ? "on" : ""} onClick={() => setTab("ranges")}>Batches &amp; ranges</button>
-        <button role="tab" aria-selected={tab === "numbers"} className={tab === "numbers" ? "on" : ""} onClick={() => see({})}>Coupon numbers</button>
+        <button role="tab" data-tour="coupon-numbers" aria-selected={tab === "numbers"} className={tab === "numbers" ? "on" : ""} onClick={() => see({})}>Coupon numbers</button>
       </div>
       {tab === "ranges" ? <BatchesAndRanges ctx={ctx} see={see} /> : <CouponNumbers key={k} ctx={ctx} init={init} />}
     </>
@@ -338,7 +338,7 @@ function BatchesAndRanges({ ctx, see }) {
   }
   return (
     <>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }} data-tour="coupon-actions">
         <button className="btn" style={{ width: "auto" }} onClick={() => ctx.go("allocate")} disabled={!b.data.length}>Allocate a range to a club</button>
         <button className="btn ghost" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New print batch</button>
       </div>

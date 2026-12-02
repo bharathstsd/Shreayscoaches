@@ -10,8 +10,8 @@ export default defineConfig({
       injectRegister: false,           // registered in src/pwa.jsx
       includeAssets: ["icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "apple-touch-icon.png", "shortcut-*.png", "logo.png", "favicon-64.png"],
       manifest: {
-        name: "Shreyas Coupons",
-        short_name: "Coupons",
+        name: "Shreyas Training System",
+        short_name: "Shreyas",
         description: "Coupon & referral tracking for Shreyas Wellness World clubs",
         theme_color: "#0F3B32",
         background_color: "#F6F3EC",

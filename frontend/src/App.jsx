@@ -7,6 +7,7 @@ import { Customer } from "./screens/Customers";
 import { Cvc, Launch, More, Tree, Trials, Weekly } from "./screens/Club";
 import { Users } from "./screens/Users";
 import { PwaBar, useInstall } from "./pwa";
+import { Guide, guideSteps } from "./Guide";
 import { AdminOverview, ClubHome, CoachesList, CustomersList, DeskPage, ReferralsList, SearchOverlay } from "./screens/V2";
 
 // Pages per workspace. The Admin console looks after every club; a club workspace is where coupons, visitors and programs are recorded.
@@ -50,6 +51,7 @@ function Shell() {
   const [search, setSearch] = useState(false);
   const [clubQ, setClubQ] = useState("");
   const inst = useInstall();
+  const [guide, setGuide] = useState(false);
 
   const logoutLocal = useCallback(() => { setToken(null); setUser(null); }, []);
   useEffect(() => { setUnauthorizedHandler(logoutLocal); }, [logoutLocal]);
@@ -86,6 +88,19 @@ function Shell() {
     return () => window.removeEventListener("keydown", k);
   }, [user, search]);
 
+  useEffect(() => {
+    if (!user || user.must_change_password || user.hide_guide) return;
+    let seen = false;
+    try { seen = sessionStorage.getItem("guide.seen." + user.id) === "1"; } catch { /* storage off */ }
+    if (seen) return;
+    const t = setTimeout(() => setGuide(true), 900);
+    return () => clearTimeout(t);
+  }, [user]);
+  const closeGuide = useCallback((dontShow) => {
+    setGuide(false);
+    try { sessionStorage.setItem("guide.seen." + (user && user.id), "1"); } catch { /* storage off */ }
+    if (dontShow) setUser((u) => ({ ...u, hide_guide: true }));
+  }, [user]);
   const go = useCallback((name, arg) => { window.location.hash = name + (arg != null && arg !== "" ? "/" + encodeURIComponent(arg) : ""); const m = document.querySelector(".main"); if (m) m.scrollTop = 0; }, []);
   const back = useCallback(() => { if (window.history.length > 1) window.history.back(); else go(""); }, [go]);
 
@@ -94,7 +109,7 @@ function Shell() {
     <div className="app"><PwaBar loggedIn={false} /><div className="offline-screen">
       <img src="/logo.png" alt="" width="72" height="72" />
       <h1 className="pg">You're offline</h1>
-      <p className="muted">Shreyas Coupons needs the internet to show live coupon and customer data. You're still logged in, and it will open by itself when the connection is back.</p>
+      <p className="muted">Shreyas Training System needs the internet to show live coupon and customer data. You're still logged in, and it will open by itself when the connection is back.</p>
       <button className="btn" style={{ width: "auto" }} onClick={boot}>Try again</button>
     </div></div>
   );
@@ -143,7 +158,7 @@ function Shell() {
   const inTabs = tabs.some((n) => n[0] === active);
   const isOn = (k, list) => active === k || (list === tabs && k === "more" && !inTabs && active !== "");
   const navBtns = (list) => list.map(([k, label, ic]) => (
-    <button key={k} className={"navb" + (isOn(k, list) ? " on" : "")} onClick={() => go(k)}>
+    <button key={k} data-tour={"nav-" + k} className={"navb" + (isOn(k, list) ? " on" : "")} onClick={() => go(k)}>
       <Icon name={ic} size={20} /><span>{label}</span>
     </button>
   ));
@@ -158,11 +173,11 @@ function Shell() {
       <header className="top">
         <div className="logo"><img src="/logo.png" alt="Shreyas Wellness World" width="34" height="34" /><span>SHREYAS</span></div>
         {isAdmin
-          ? <button className="ws" aria-haspopup="menu" aria-expanded={menu === "ws"} onClick={() => setMenu(menu === "ws" ? null : "ws")}>{wsLabel}<Icon name="down" size={16} /></button>
+          ? <button className="ws" data-tour="workspace" aria-haspopup="menu" aria-expanded={menu === "ws"} onClick={() => setMenu(menu === "ws" ? null : "ws")}>{wsLabel}<Icon name="down" size={16} /></button>
           : <div className="ws static">{wsLabel}</div>}
         <div className="sp" />
-        <button className="sbtn" onClick={() => setSearch(true)} aria-label="Search customers, referrals and coaches"><Icon name="search" size={18} /><span className="lbl2">Search customers, referrals, coaches</span><kbd>/</kbd></button>
-        <button className="avatar" aria-label="Account" aria-haspopup="menu" onClick={() => setMenu(menu === "me" ? null : "me")}>{initials(user.first_name ? user.first_name + " " + user.last_name : user.username)}</button>
+        <button className="sbtn" data-tour="search" onClick={() => setSearch(true)} aria-label="Search customers, referrals and coaches"><Icon name="search" size={18} /><span className="lbl2">Search customers, referrals, coaches</span><kbd>/</kbd></button>
+        <button className="avatar" data-tour="account" aria-label="Account" aria-haspopup="menu" onClick={() => setMenu(menu === "me" ? null : "me")}>{initials(user.first_name ? user.first_name + " " + user.last_name : user.username)}</button>
       </header>
       {menu === "ws" && (
         <div className="menu left" role="menu">
@@ -185,6 +200,7 @@ function Shell() {
           <div className="h">{user.first_name || user.username}</div>
           <div className="menu-lang"><span>Language</span><LangSwitch /></div>
           {inst.mode && <button onClick={() => { setMenu(null); inst.install(); }}><Icon name="download" size={18} /><span className="t"><b>Install app</b><i>{inst.mode === "ios" ? "Add to your Home Screen" : "On this device"}</i></span></button>}
+          <button onClick={() => { setMenu(null); go(""); setTimeout(() => setGuide(true), 300); }}><Icon name="star" size={18} /><span className="t"><b>Show guide</b><i>Where things are and how to use them</i></span></button>
           <button onClick={() => { setMenu(null); go("password"); }}><Icon name="key" size={18} /><span className="t"><b>Change password</b></span></button>
           <button onClick={() => { setMenu(null); api("auth/logout", { method: "POST" }).catch(() => {}); logoutLocal(); }}><Icon name="out" size={18} /><span className="t"><b>Log out</b></span></button>
         </div>
@@ -208,6 +224,7 @@ function Shell() {
       <nav className="tabs" aria-label="Main">{navBtns(tabs)}</nav>
       {search && <SearchOverlay ctx={ctx} onClose={() => setSearch(false)} />}
       <PwaBar loggedIn />
+      {guide && <Guide steps={guideSteps(inClub)} onClose={closeGuide} start={() => go("")} />}
       {inst.help}
     </div>
   );

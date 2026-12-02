@@ -33,7 +33,7 @@ export function Login({ onLogin }) {
       <div className="brand">
         <img src="/logo.png" alt="Shreyas Wellness World" width="92" height="92" className="brand-logo" />
         <p className="kicker">SHREYAS WELLNESS WORLD</p>
-        <h1>Coupon &amp; Referral</h1>
+        <h1>Shreyas Training System</h1>
         <p>Track every coupon, visitor and conversion across your Nutrition Clubs.</p>
         <ul><li>Print batches and give each club its own coupon range</li><li>Follow each friend from Day 1 and Day 2 to trial and CVC</li><li>See which customers and coaches bring in new members</li></ul>
       </div>

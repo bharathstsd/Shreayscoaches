@@ -54,7 +54,7 @@ export function Users({ ctx }) {
 
   return (
     <>
-      <div className="head"><div><p className="eyebrow">Admin console</p><h1 className="pg">Users</h1></div><button className="btn" style={{ width: "auto" }} onClick={() => setForm({})}>+ Add user</button></div>
+      <div className="head"><div><p className="eyebrow">Admin console</p><h1 className="pg">Users</h1></div><button className="btn" data-tour="add-user" style={{ width: "auto" }} onClick={() => setForm({})}>+ Add user</button></div>
       <section className="fbar">
         <div className="top2">
           <label className="sinp" htmlFor="uq"><Icon name="search" size={18} /><input id="uq" placeholder="Name, username, mobile, Herbalife ID or club" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></label>

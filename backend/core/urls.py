@@ -4,7 +4,7 @@ from . import v2
 from . import views as v
 
 urlpatterns = [
-    path("auth/login", v.login), path("auth/logout", v.logout), path("auth/me", v.me),
+    path("auth/login", v.login), path("auth/logout", v.logout), path("auth/me", v.me), path("auth/guide", v.guide_pref),
     path("auth/change-password", v.change_password), path("auth/forgot", v.forgot_password),
     path("resets", v.reset_list), path("resets/<int:pk>/generate", v.reset_generate), path("resets/<int:pk>/reject", v.reset_reject),
     path("clubs", v.clubs), path("clubs/<int:pk>", v.club_detail), path("clubs/<int:pk>/toggle", v.club_toggle),

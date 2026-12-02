@@ -61,7 +61,7 @@ function IosHelp({ onClose }) {
         <li><span className="n">2</span><span>Tap the <b>Share</b> button <Icon name="share" size={18} /> at the bottom of the screen.</span></li>
         <li><span className="n">3</span><span>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
       </ol>
-      <p className="muted" style={{ margin: 0 }}>Shreyas Coupons then opens full screen from its own icon, like any other app.</p>
+      <p className="muted" style={{ margin: 0 }}>Shreyas Training System then opens full screen from its own icon, like any other app.</p>
       <button className="btn" onClick={onClose}>Got it</button>
     </Sheet>
   );
@@ -91,7 +91,7 @@ export function PwaBar({ loggedIn }) {
       {!s.needRefresh && loggedIn && phone && mode && !hideInstall && !help && (
         <div className="pwa-toast install" role="status">
           <img src="/icon-192.png" alt="" width="40" height="40" />
-          <span><b>Install Shreyas Coupons</b><br /><span className="muted">Opens from your home screen, full screen.</span></span>
+          <span><b>Install Shreyas Training System</b><br /><span className="muted">Opens from your home screen, full screen.</span></span>
           <span className="acts"><button className="btn ghost sm" style={{ width: "auto" }} onClick={later}>Later</button><button className="btn sm" style={{ width: "auto" }} onClick={install}>Install</button></span>
         </div>
       )}

@@ -41,7 +41,7 @@ export function ProgramTabs({ ctx, current }) {
   return (
     <div className="chips scroll" role="tablist" aria-label="Programs">
       {[["trials", "3-day trials"], ["cvc", "CVC membership"], ["weekly", "Weekly results"]].map(([k, l]) => (
-        <button key={k} role="tab" aria-selected={current === k} className={"chip" + (current === k ? " on" : "")} onClick={() => ctx.go(k)}>{l}</button>
+        <button key={k} data-tour={"prog-" + k} role="tab" aria-selected={current === k} className={"chip" + (current === k ? " on" : "")} onClick={() => ctx.go(k)}>{l}</button>
       ))}
     </div>
   );

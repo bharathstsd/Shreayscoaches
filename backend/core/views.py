@@ -107,6 +107,15 @@ def me(request):
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
+def guide_pref(request):
+    """The login guide: hide=true means "Don't show it again" (it can still be opened from the account menu)."""
+    request.user.hide_guide = bool(request.data.get("hide"))
+    request.user.save(update_fields=["hide_guide"])
+    return Response(user_json(request.user))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
 def change_password(request):
     u = request.user
     cur, new, again = request.data.get("current") or "", request.data.get("new") or "", request.data.get("confirm") or ""

@@ -223,7 +223,7 @@ def user_json(u):
             "last_name": u.last_name, "role": u.role, "mobile": u.mobile, "herbalife_id": u.herbalife_id,
             "club": u.club_id, "club_name": u.club.name if u.club else None, "is_active": u.is_active,
             "upline_name": u.upline_name, "upline_mobile": u.upline_mobile, "upline_herbalife_id": u.upline_herbalife_id,
-            "must_change_password": u.must_change_password,
+            "must_change_password": u.must_change_password, "hide_guide": u.hide_guide,
             "last_login": d(u.last_login) if u.last_login else None,
             "temp_password_expires": d(u.temp_password_expires) if u.temp_password_expires else None,
             "owned_clubs": [{"id": c.id, "name": c.name, "city": c.city} for c in u.admin_clubs.filter(is_active=True)] if u.role == "ADMIN" else []}

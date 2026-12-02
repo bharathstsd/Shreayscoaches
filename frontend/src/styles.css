@@ -584,3 +584,28 @@ td.clip{max-width:200px;overflow:hidden;text-overflow:ellipsis}
 .lang-te body{line-height:1.6}
 .lang-te .eyebrow,.lang-te .kicker,.lang-te .dx-kick,.lang-te .lb-h,.lang-te .lbl{letter-spacing:.02em}
 .lang-te .pg,.lang-te h1,.lang-te h2,.lang-te .dx-headline{font-weight:600;line-height:1.35}
+
+/* ---- login guide (spotlight + card) ---- */
+.guide{position:fixed;inset:0;z-index:200;pointer-events:none}
+.guide .g-dim,.guide .g-block{position:fixed;background:rgba(6,24,19,.72);pointer-events:auto}
+.guide .g-block{background:transparent}
+.guide .g-ring{position:fixed;border-radius:14px;box-shadow:0 0 0 3px #E3C676,0 0 0 9px rgba(227,198,118,.25);pointer-events:none;transition:all .25s ease}
+.guide .g-ring.tap{animation:gPulse 1.4s ease-in-out infinite}
+@keyframes gPulse{0%,100%{box-shadow:0 0 0 3px #E3C676,0 0 0 8px rgba(227,198,118,.35)}50%{box-shadow:0 0 0 3px #E3C676,0 0 0 16px rgba(227,198,118,0)}}
+.guide .g-card{position:fixed;pointer-events:auto;background:var(--paper);border-radius:18px;padding:16px 18px;box-shadow:0 24px 60px -12px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:8px;max-width:calc(100vw - 24px);animation:pwaIn .2s ease-out}
+.guide .g-card.center{left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100vw - 24px))}
+.guide .g-top{display:flex;justify-content:space-between;align-items:center;min-height:20px}
+.guide .g-n{font-size:12px;font-weight:600;color:var(--gold-ink);letter-spacing:.06em}
+.guide .g-x{border:0;background:transparent;font-size:15px;cursor:pointer;color:var(--muted);width:30px;height:30px;border-radius:8px}
+.guide .g-x:hover{background:var(--grey-soft)}
+.guide h3{margin:0;font:600 22px/1.2 var(--display);color:var(--emerald)}
+.guide p{margin:0;font-size:14px;line-height:1.5;color:var(--ink)}
+.guide .g-hint{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--gold-ink);font-size:13.5px}
+.guide .g-dot{width:10px;height:10px;border-radius:50%;background:var(--gold);animation:gBlink 1.2s infinite}
+@keyframes gBlink{50%{opacity:.25}}
+.guide .g-miss{font-size:13px;color:var(--muted)}
+.guide .g-check{display:flex;align-items:center;gap:10px;font-size:14px;cursor:pointer;padding:6px 0}
+.guide .g-check input{width:18px;height:18px;accent-color:var(--emerald)}
+.guide .g-btns{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.guide .g-btns .btn{width:auto}
+@media (prefers-reduced-motion:reduce){.guide .g-ring.tap,.guide .g-dot{animation:none}}

@@ -168,7 +168,7 @@ export function Heatmap({ heat, title = "Activity" }) {
 // ------------------------------------------------------------------ Signals (grouped attention)
 export function Signals({ items, ctx }) {
   if (!items.length) return (
-    <section className="dx-signals clear"><span className="ic good"><Icon name="check" size={16} /></span><b>All clear.</b><span className="muted">No club needs your attention right now.</span></section>
+    <section className="dx-signals clear" data-tour="signals"><span className="ic good"><Icon name="check" size={16} /></span><b>All clear.</b><span className="muted">No club needs your attention right now.</span></section>
   );
   const stock = items.filter((a) => a.kind === "stock"), quiet = items.filter((a) => a.kind === "quiet"), start = items.filter((a) => a.kind === "start");
   const rest = items.filter((a) => !["stock", "quiet", "start"].includes(a.kind));
@@ -180,7 +180,7 @@ export function Signals({ items, ctx }) {
   if (start.length) groups.push({ k: "start", tone: "warn", icon: "users", title: `${start.length} club${start.length > 1 ? "s" : ""} not started`, chips: start.map((a) => ({ label: a.title.replace(" not started", ""), go: () => ctx.go("club", a.club) })) });
   rest.forEach((a, i) => groups.push({ k: "r" + i, tone: a.level === "bad" ? "bad" : a.level === "info" ? "info" : "warn", icon: a.kind === "resets" ? "key" : "users", title: a.title, text: a.text, go: () => (a.kind === "resets" ? ctx.go("resets") : ctx.go("clubs")) }));
   return (
-    <section className="dx-signals">
+    <section className="dx-signals" data-tour="signals">
       <div className="dx-ph"><p className="eyebrow">Needs attention</p><span className="dx-pill warn num">{groups.length}</span></div>
       {groups.map((g) => {
         const Wrap = g.go ? "button" : "div";
@@ -205,7 +205,7 @@ export function Leaderboard({ clubs, ctx }) {
   const list = all ? clubs : active.slice(0, 8);
   const maxV = Math.max(...clubs.map((c) => c.visits), 1);
   return (
-    <section className="panel dx-board">
+    <section className="panel dx-board" data-tour="leaderboard">
       <div className="dx-ph"><div><p className="eyebrow">Club leaderboard</p><span className="muted" style={{ fontSize: 12.5 }}>Ranked by trial → CVC conversion</span></div><span className="dx-pill num">{active.length} clubs</span></div>
       {clubs.length === 0 ? <p className="muted">No clubs yet. Add one in Clubs or Import from Excel.</p> : <div className="lb">
         <div className="lb-h"><span /><span>Club</span><span>Friends visited</span><span className="r">Conversion</span><span className="r">Stock</span></div>
