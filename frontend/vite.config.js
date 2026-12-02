@@ -8,7 +8,7 @@ export default defineConfig({
     VitePWA({
       registerType: "prompt",          // the app shows "A new version is ready · Update now" (no reload in the middle of a form)
       injectRegister: false,           // registered in src/pwa.jsx
-      includeAssets: ["icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "apple-touch-icon.png", "shortcut-*.png"],
+      includeAssets: ["icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "apple-touch-icon.png", "shortcut-*.png", "logo.png", "favicon-64.png"],
       manifest: {
         name: "Shreyas Coupons",
         short_name: "Coupons",
@@ -38,6 +38,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        globPatterns: ["**/*.{js,css,html,png}", "**/noto-sans-telugu-telugu-*.woff2"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/django-admin\//, /^\/static\//, /\.(xlsx|csv|pdf)(\?.*)?$/],
         cleanupOutdatedCaches: true,

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, setToken } from "../api";
-import { Field, Icon } from "../ui";
+import { Field, Icon, LangSwitch } from "../ui";
 
 export function Login({ onLogin }) {
   const [u, setU] = useState("");
@@ -31,13 +31,14 @@ export function Login({ onLogin }) {
   return (
     <div className="login">
       <div className="brand">
-        <Icon name="leaf" size={58} color="#D9B865" width={1.2} />
+        <img src="/logo.png" alt="Shreyas Wellness World" width="92" height="92" className="brand-logo" />
         <p className="kicker">SHREYAS WELLNESS WORLD</p>
         <h1>Coupon &amp; Referral</h1>
         <p>Track every coupon, visitor and conversion across your Nutrition Clubs.</p>
         <ul><li>Print batches and give each club its own coupon range</li><li>Follow each friend from Day 1 and Day 2 to trial and CVC</li><li>See which customers and coaches bring in new members</li></ul>
       </div>
       <div className="form">
+        <LangSwitch className="login-lang" />
         {!forgot ? (
           <form onSubmit={submit}>
             <p className="h2">Log in</p>

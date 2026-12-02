@@ -603,3 +603,35 @@ class ProgramFlowTests(FlowBase):
         self.assertTrue(r.data["trial"])
         m = self.ow.patch(f"/api/trials/{r.data['trial']}", {"mark": 1}, format="json")
         self.assertEqual(m.data["days"], [True, False, False])
+
+
+class CleanDataTests(FlowBase):
+    def _fill(self):
+        r = self.issue(self.ow, self.ravi, 1, "TRIAL")
+        self.ow.post("/api/visits", {"issue": r.data["id"], "visitor_name": "Friend", "visitor_mobile": "9811112222"}, format="json")
+
+    def test_activity_keeps_setup(self):
+        from django.core.management import call_command
+        self._fill()
+        call_command("clean_data", level="activity", yes=True, stdout=open("/dev/null", "w"))
+        self.assertEqual(Customer.objects.count(), 0)
+        self.assertEqual(CouponIssue.objects.count(), 0)
+        self.assertEqual(CouponUnit.objects.filter(status="ISSUED").count(), 0)
+        self.assertTrue(Club.objects.exists() and Coach.objects.exists() and PrintBatch.objects.exists())
+        self.assertTrue(User.objects.filter(role="OWNER").exists())
+        # the club can start again straight away
+        self.assertEqual(self.ow.post("/api/customers", {"name": "New", "mobile": "9700000001"}, format="json").status_code, 201)
+
+    def test_everything_keeps_only_super_admins(self):
+        from django.core.management import call_command
+        self._fill()
+        admins = User.objects.filter(role="ADMIN").count()
+        call_command("clean_data", level="everything", yes=True, stdout=open("/dev/null", "w"))
+        self.assertEqual((Club.objects.count(), Coach.objects.count(), PrintBatch.objects.count(), CouponUnit.objects.count()), (0, 0, 0, 0))
+        self.assertEqual(User.objects.count(), admins)
+
+    def test_dry_run_deletes_nothing(self):
+        from django.core.management import call_command
+        self._fill()
+        call_command("clean_data", level="everything", dry_run=True, stdout=open("/dev/null", "w"))
+        self.assertTrue(Customer.objects.exists())

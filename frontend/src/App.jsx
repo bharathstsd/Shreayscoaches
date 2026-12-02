@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, hasToken, setToken, setUnauthorizedHandler } from "./api";
-import { Icon, Loading, ToastProvider } from "./ui";
+import { Icon, LangSwitch, Loading, ToastProvider } from "./ui";
 import { ChangePassword, Login } from "./screens/Auth";
 import { Allocate, AuditLog, ClubDetail, Clubs, Coupons, ImportExcel, Resets } from "./screens/Admin";
 import { Customer } from "./screens/Customers";
@@ -92,7 +92,7 @@ function Shell() {
   if (booting) return <div className="app"><Loading /></div>;
   if (bootErr && !user) return (
     <div className="app"><PwaBar loggedIn={false} /><div className="offline-screen">
-      <Icon name="leaf" size={44} color="#B48A2C" width={1.3} />
+      <img src="/logo.png" alt="" width="72" height="72" />
       <h1 className="pg">You're offline</h1>
       <p className="muted">Shreyas Coupons needs the internet to show live coupon and customer data. You're still logged in, and it will open by itself when the connection is back.</p>
       <button className="btn" style={{ width: "auto" }} onClick={boot}>Try again</button>
@@ -156,7 +156,7 @@ function Shell() {
   return (
     <div className="app">
       <header className="top">
-        <div className="logo"><Icon name="leaf" size={26} color="#B48A2C" width={1.4} /><span>SHREYAS</span></div>
+        <div className="logo"><img src="/logo.png" alt="Shreyas Wellness World" width="34" height="34" /><span>SHREYAS</span></div>
         {isAdmin
           ? <button className="ws" aria-haspopup="menu" aria-expanded={menu === "ws"} onClick={() => setMenu(menu === "ws" ? null : "ws")}>{wsLabel}<Icon name="down" size={16} /></button>
           : <div className="ws static">{wsLabel}</div>}
@@ -183,6 +183,7 @@ function Shell() {
       {menu === "me" && (
         <div className="menu right" role="menu">
           <div className="h">{user.first_name || user.username}</div>
+          <div className="menu-lang"><span>Language</span><LangSwitch /></div>
           {inst.mode && <button onClick={() => { setMenu(null); inst.install(); }}><Icon name="download" size={18} /><span className="t"><b>Install app</b><i>{inst.mode === "ios" ? "Add to your Home Screen" : "On this device"}</i></span></button>}
           <button onClick={() => { setMenu(null); go("password"); }}><Icon name="key" size={18} /><span className="t"><b>Change password</b></span></button>
           <button onClick={() => { setMenu(null); api("auth/logout", { method: "POST" }).catch(() => {}); logoutLocal(); }}><Icon name="out" size={18} /><span className="t"><b>Log out</b></span></button>

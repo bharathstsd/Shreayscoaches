@@ -1,3 +1,4 @@
+import { getLang, setLang } from "./i18n";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 
@@ -31,6 +32,17 @@ const P = {
   ref: <><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z" /><path d="M9 12h6" /></>,
   leaf: <path d="M12 20c-4 0-8-3-9-7 4 0 7 2 9 7Zm0 0c4 0 8-3 9-7-4 0-7 2-9 7Zm0 0c-2-3-2-9 0-14 2 5 2 11 0 14Z" />,
 };
+
+// English / తెలుగు switch (reloads the app in the chosen language)
+export function LangSwitch({ className = "" }) {
+  const cur = getLang();
+  return (
+    <div className={"lang-sw notr " + className} role="group" aria-label="Language / భాష">
+      <button type="button" className={cur === "en" ? "on" : ""} onClick={() => cur !== "en" && setLang("en")}>English</button>
+      <button type="button" className={cur === "te" ? "on" : ""} onClick={() => cur !== "te" && setLang("te")}>తెలుగు</button>
+    </div>
+  );
+}
 
 export function Icon({ name, size = 22, color = "currentColor", width = 1.8 }) {
   return (
