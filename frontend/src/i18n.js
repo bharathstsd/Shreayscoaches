@@ -8,6 +8,11 @@ export function setLang(l) { try { localStorage.setItem(KEY, l); } catch { /* st
 
 // ---------------------------------------------------------------------------------------------- phrases
 const T = {
+  "A mobile number starts with 6, 7, 8 or 9.": "మొబైల్ నంబర్ 6, 7, 8 లేదా 9తో మొదలవుతుంది.", "Names can't have numbers.": "పేరులో అంకెలు ఉండకూడదు.",
+  "Use letters only (. ' - allowed).": "అక్షరాలు మాత్రమే వాడండి (. ' - వాడవచ్చు).", "Enter at least 2 letters.": "కనీసం 2 అక్షరాలు నమోదు చేయండి.",
+  "Herbalife ID is too short.": "హెర్బలైఫ్ ID చాలా చిన్నది.", "A Herbalife ID has numbers in it.": "హెర్బలైఫ్ IDలో అంకెలు ఉంటాయి.",
+  "Pincode has 6 digits.": "పిన్‌కోడ్‌లో 6 అంకెలు ఉంటాయి.", "A pincode can't start with 0.": "పిన్‌కోడ్ 0తో మొదలవదు.", "Enter a number.": "ఒక సంఖ్య నమోదు చేయండి.",
+  "Doesn't match.": "సరిపోలలేదు.", "This is required.": "ఇది తప్పనిసరి.",
   // login guide
   "Welcome to Shreyas Training System": "శ్రేయస్ ట్రైనింగ్ సిస్టమ్‌కు స్వాగతం",
   "This short guide shows where everything is. You do the taps yourself, so it takes about a minute. You can skip it any time.": "ఏది ఎక్కడ ఉందో ఈ చిన్న గైడ్ చూపిస్తుంది. ట్యాప్‌లు మీరే చేస్తారు, సుమారు ఒక నిమిషం పడుతుంది. ఎప్పుడైనా దాటవేయవచ్చు.",
@@ -200,6 +205,14 @@ const T = {
 
 // Patterns for phrases that include a name, a number or a date. $1, $2 … are kept as they are.
 const P = [
+  [/^Enter all 10 digits \((\d+) of 10 typed\)\.$/, "మొత్తం 10 అంకెలు నమోదు చేయండి ($1/10 టైప్ చేశారు)."],
+  [/^At least 8 characters \((\d+) typed\)\.$/, "కనీసం 8 అక్షరాలు ($1 టైప్ చేశారు)."],
+  [/^Should be between ([\d.]+) and ([\d.]+)\.$/, "$1 మరియు $2 మధ్య ఉండాలి."],
+  [/^(.+) is required\.$/, (m, a) => `${tr(a)} తప్పనిసరి.`],
+  [/^(.+) can't have numbers\.$/, (m, a) => `${tr(a)}లో అంకెలు ఉండకూడదు.`],
+  [/^(.+) can only have letters \(and \. ' -\)\.$/, (m, a) => `${tr(a)}లో అక్షరాలు మాత్రమే ఉండాలి.`],
+  [/^(.+) needs at least 2 letters\.$/, (m, a) => `${tr(a)}లో కనీసం 2 అక్షరాలు ఉండాలి.`],
+  [/^(.+) should be 4 to 20 letters and numbers, e\.g\. (\w+)\.$/, (m, a, b) => `${tr(a)} 4 నుండి 20 అక్షరాలు, అంకెలు ఉండాలి, ఉదా. ${b}.`],
   [/^Day (\d)$/, "$1వ రోజు"], [/^Day (\d) due today$/, "$1వ రోజు ఈ రోజు రావాలి"], [/^Day (\d) tomorrow$/, "$1వ రోజు రేపు"], [/^Day (\d) done$/, "$1వ రోజు పూర్తి"],
   [/^Day (\d) done today$/, "$1వ రోజు ఈ రోజు పూర్తి"], [/^Mark Day (\d)$/, "$1వ రోజు నమోదు చేయండి"], [/^Mark Day (\d) attended$/, "$1వ రోజు హాజరు నమోదు చేయండి"],
   [/^Record Day (\d)$/, "$1వ రోజు నమోదు చేయండి"], [/^Day (\d) on (.+)$/, "$1వ రోజు: $2"], [/^Day (\d) (\d{1,2} \w{3}(?: \d{4})?)$/, "$1వ రోజు $2"],

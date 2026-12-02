@@ -28,6 +28,36 @@ def text(data, key, required=True, label=None, max_len=255):
     return v[:max_len]
 
 
+def _name_problem(v):
+    import unicodedata
+    if any(ch.isdigit() for ch in v):
+        return "can't have numbers"
+    if any(not (ch.isalpha() or ch in " .'-" or unicodedata.category(ch).startswith("M")) for ch in v):
+        return "can only have letters (and . ' -)"
+    if sum(ch.isalpha() for ch in v) < 2:
+        return "needs at least 2 letters"
+    return ""
+
+
+def person_name(data, key, required=True, label=None, max_len=120):
+    """A person's name: letters (any script), spaces and . ' - only."""
+    v = re.sub(r"\s+", " ", text(data, key, required, label, max_len))
+    if v and (why := _name_problem(v)):
+        raise Rule(f"{label or key.replace('_', ' ').capitalize()} {why}.")
+    return v
+
+
+HL_RE = re.compile(r"^(?=.*\d)[A-Z0-9-]{4,20}$")
+
+
+def hl_id(data, key, required=True, label=None, max_len=40):
+    """Herbalife ID: 4-20 letters / digits, with at least one digit. Stored in capitals."""
+    v = re.sub(r"\s", "", text(data, key, required, label, max_len)).upper()
+    if v and not HL_RE.match(v):
+        raise Rule(f"{label or 'Herbalife ID'} should be 4 to 20 letters and numbers, e.g. 21Y0123456.")
+    return v
+
+
 def parse_date(value, label, required=True, not_future=False, min_date=None):
     """Turn "2026-11-24" into a date, with a clear message instead of a server error."""
     from datetime import date
@@ -129,9 +159,9 @@ def require_change(user, obj):
 
 def upline(data, required=True):
     """Sponsor / upline details: name, mobile and Herbalife ID (all required)."""
-    name = text(data, "upline_name", required, label="Upline / sponsor name", max_len=120)
+    name = person_name(data, "upline_name", required, label="Upline / sponsor name", max_len=120)
     mob = clean_mobile(data.get("upline_mobile"), required=required)
-    hid = text(data, "upline_herbalife_id", required, label="Upline / sponsor Herbalife ID", max_len=40)
+    hid = hl_id(data, "upline_herbalife_id", required, label="Upline / sponsor Herbalife ID", max_len=40)
     return {"upline_name": name, "upline_mobile": mob, "upline_herbalife_id": hid}
 
 

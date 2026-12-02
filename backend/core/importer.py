@@ -85,11 +85,14 @@ def _sheet(wb, name, cols):
     return out
 
 
-def _person(errors, where, who, mob, hid):
+def _person(errors, where, who, mob, hid, name=""):
+    from .helpers import _name_problem
+    if name and (why := _name_problem(name)):
+        errors.append(f'{where}: {who} name "{name}" {why}.')
     if mob and not MOBILE.match(mob):
         errors.append(f"{where}: {who} mobile {mob} isn't a 10-digit number starting 6–9.")
-    if hid and not re.match(r"^[A-Za-z0-9-]{3,40}$", hid):
-        errors.append(f'{where}: {who} Herbalife ID "{hid}" should be letters and numbers only.')
+    if hid and not re.match(r"^(?=.*\d)[A-Za-z0-9-]{4,20}$", hid):
+        errors.append(f'{where}: {who} Herbalife ID "{hid}" should be 4 to 20 letters and numbers.')
 
 
 def open_workbook(fileobj):
@@ -123,8 +126,8 @@ def check(wb):
             skipped.append({"club": existing.name, "owner": r["owner name"]})   # already set up in the app: leave it as it is
             continue
         om, um = _mobile(r["owner mobile"]), _mobile(r["upline mobile"])
-        _person(errors, where, "Owner", om, r["owner herbalife id"])
-        _person(errors, where, "Upline", um, r["upline herbalife id"])
+        _person(errors, where, "Owner", om, r["owner herbalife id"], r["owner name"])
+        _person(errors, where, "Upline", um, r["upline herbalife id"], r["upline name"])
         uname = re.sub(r"[^a-z0-9-]", "", r["owner herbalife id"].lower())
         if uname in seen_user or User.objects.filter(username__iexact=uname).exists():
             errors.append(f'{where}: Herbalife ID {r["owner herbalife id"]} already has a login.')
@@ -150,8 +153,8 @@ def check(wb):
         elif club and not club.is_active:
             errors.append(f'{where}: {club.name} is disabled. Enable it first.')
         cm, um = _mobile(r["coach mobile"]), _mobile(r["upline mobile"])
-        _person(errors, where, "Coach", cm, r["coach herbalife id"])
-        _person(errors, where, "Upline", um, r["upline herbalife id"])
+        _person(errors, where, "Coach", cm, r["coach herbalife id"], r["coach name"])
+        _person(errors, where, "Upline", um, r["upline herbalife id"], r["upline name"])
         key = (r["club name"].lower(), cm)
         dup = key in seen_coach or (club and Coach.objects.filter(club=club, mobile=cm).exists())
         seen_coach.add(key)

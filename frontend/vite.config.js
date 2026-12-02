@@ -38,16 +38,11 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,png}", "**/noto-sans-telugu-telugu-*.woff2"],
+        globPatterns: ["**/*.{js,css,html,png}", "**/noto-sans-telugu-telugu-*.woff2", "**/inter-latin-*.woff2"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/django-admin\//, /^\/static\//, /\.(xlsx|csv|pdf)(\?.*)?$/],
         cleanupOutdatedCaches: true,
-        // API calls always go to the server (no stale coupon data). Only the fonts are cached so the app looks right offline.
-        runtimeCaching: [
-          { urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i, handler: "StaleWhileRevalidate", options: { cacheName: "google-fonts-css" } },
-          { urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i, handler: "CacheFirst",
-            options: { cacheName: "google-fonts", expiration: { maxEntries: 20, maxAgeSeconds: 365 * 24 * 3600 }, cacheableResponse: { statuses: [0, 200] } } },
-        ],
+        // API calls always go to the server (no stale coupon data); fonts are bundled and precached.
       },
     }),
   ],

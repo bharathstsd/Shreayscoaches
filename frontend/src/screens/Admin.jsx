@@ -57,7 +57,7 @@ function ClubForm({ club, onClose, onSaved }) {
       <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "74vh", overflowY: "auto" }}>
         <p className="lbl">Club</p>
         <Field label="Club name" id="cn" value={f.name} onChange={set("name")} required />
-        <div className="btns"><Field label="City" id="cc" value={f.city} onChange={set("city")} /><Field label="Pincode" id="cp" value={f.pincode} onChange={set("pincode")} inputMode="numeric" /></div>
+        <div className="btns"><Field label="City" id="cc" value={f.city} onChange={set("city")} /><Field label="Pincode" id="cp" kind="pin" value={f.pincode} onChange={set("pincode")} /></div>
         <Field label="Address / landmark" id="ca" value={f.address} onChange={set("address")} />
         {isNew && <>
           <p className="lbl" style={{ marginTop: 6 }}>Who runs it?</p>
@@ -66,12 +66,12 @@ function ClubForm({ club, onClose, onSaved }) {
             <button type="button" className={mode === "me" ? "on" : ""} onClick={() => setMode("me")}><span className="t"><b>I run it myself</b><i>Use your Super Admin login. You become the Head coach.</i></span></button>
           </div>
           {mode === "new" && <>
-            <div className="btns"><Field label="Owner's first name" id="of" value={o.first_name} onChange={seto("first_name")} required /><Field label="Last name" id="ol" value={o.last_name} onChange={seto("last_name")} /></div>
-            <div className="btns"><Field label="Mobile (10 digits)" id="om" value={o.mobile} onChange={seto("mobile")} inputMode="numeric" required /><Field label="Herbalife ID" id="oh" value={o.herbalife_id} onChange={seto("herbalife_id")} required /></div>
+            <div className="btns"><Field label="Owner's first name" id="of" kind="name" value={o.first_name} onChange={seto("first_name")} required /><Field label="Last name" id="ol" kind="name" value={o.last_name} onChange={seto("last_name")} /></div>
+            <div className="btns"><Field label="Mobile (10 digits)" id="om" kind="mobile" value={o.mobile} onChange={seto("mobile")} required /><Field label="Herbalife ID" id="oh" kind="hlid" value={o.herbalife_id} onChange={seto("herbalife_id")} required /></div>
             <Field label="Username (optional: the Herbalife ID is used)" id="ou" value={o.username} onChange={seto("username")} autoCapitalize="none" />
             <p className="lbl" style={{ marginTop: 4 }}>Owner's upline / sponsor</p>
-            <Field label="Name" id="oun" value={o.upline_name} onChange={seto("upline_name")} required />
-            <div className="btns"><Field label="Mobile" id="oum" value={o.upline_mobile} onChange={seto("upline_mobile")} inputMode="numeric" required /><Field label="Herbalife ID" id="ouh" value={o.upline_herbalife_id} onChange={seto("upline_herbalife_id")} required /></div>
+            <Field label="Name" id="oun" kind="name" value={o.upline_name} onChange={seto("upline_name")} required />
+            <div className="btns"><Field label="Mobile" id="oum" kind="mobile" value={o.upline_mobile} onChange={seto("upline_mobile")} required /><Field label="Herbalife ID" id="ouh" kind="hlid" value={o.upline_herbalife_id} onChange={seto("upline_herbalife_id")} required /></div>
           </>}
         </>}
         <div className="btns"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn" disabled={busy}>{isNew ? "Create club" : "Save"}</button></div>
@@ -213,12 +213,12 @@ function StaffForm({ ctx, club, replace, onClose, onSaved }) {
           {club.admin_owner !== ctx.user.id && <button type="button" className={mode === "me" ? "on" : ""} onClick={() => setMode("me")}><span className="t"><b>I'll run it myself</b><i>With your Super Admin login</i></span></button>}
         </div>
         {mode === "new" && <>
-          <div className="btns"><Field label="First name" id="sf" value={f.first_name} onChange={set("first_name")} required /><Field label="Last name" id="sl" value={f.last_name} onChange={set("last_name")} /></div>
-          <div className="btns"><Field label="Mobile (10 digits)" id="sm" value={f.mobile} onChange={set("mobile")} inputMode="numeric" required /><Field label="Herbalife ID" id="sh" value={f.herbalife_id} onChange={set("herbalife_id")} required /></div>
+          <div className="btns"><Field label="First name" id="sf" kind="name" value={f.first_name} onChange={set("first_name")} required /><Field label="Last name" id="sl" kind="name" value={f.last_name} onChange={set("last_name")} /></div>
+          <div className="btns"><Field label="Mobile (10 digits)" id="sm" kind="mobile" value={f.mobile} onChange={set("mobile")} required /><Field label="Herbalife ID" id="sh" kind="hlid" value={f.herbalife_id} onChange={set("herbalife_id")} required /></div>
           <Field label="Username (optional: the Herbalife ID is used)" id="su" value={f.username} onChange={set("username")} autoCapitalize="none" />
           <p className="lbl" style={{ marginTop: 4 }}>Upline / sponsor</p>
-          <Field label="Name" id="un" value={f.upline_name} onChange={set("upline_name")} required />
-          <div className="btns"><Field label="Mobile" id="um" value={f.upline_mobile} onChange={set("upline_mobile")} inputMode="numeric" required /><Field label="Herbalife ID" id="uh" value={f.upline_herbalife_id} onChange={set("upline_herbalife_id")} required /></div>
+          <Field label="Name" id="un" kind="name" value={f.upline_name} onChange={set("upline_name")} required />
+          <div className="btns"><Field label="Mobile" id="um" kind="mobile" value={f.upline_mobile} onChange={set("upline_mobile")} required /><Field label="Herbalife ID" id="uh" kind="hlid" value={f.upline_herbalife_id} onChange={set("upline_herbalife_id")} required /></div>
         </>}
         <div className="btns"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn" disabled={busy}>Save</button></div>
       </form>
@@ -434,7 +434,7 @@ function BatchForm({ onClose, onSaved }) {
       <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <p className="muted">Numbers can repeat across batches. Each coupon is identified by batch + number, so print the batch code on the bundle label.</p>
         <Field label="Batch name (optional)" id="bn" value={f.name} onChange={set("name")} placeholder="e.g. Diwali batch" />
-        <div className="btns"><Field label="First number" id="bs" value={f.start} onChange={set("start")} inputMode="numeric" required /><Field label="Last number" id="be" value={f.end} onChange={set("end")} inputMode="numeric" required /></div>
+        <div className="btns"><Field label="First number" id="bs" kind="number" value={f.start} onChange={set("start")} required /><Field label="Last number" id="be" kind="number" value={f.end} onChange={set("end")} required /></div>
         <Field label="Print date" id="bd" type="date" value={f.print_date} onChange={set("print_date")} max={new Date().toISOString().slice(0, 10)} />
         <p className="lbl" style={{ marginTop: 4 }}>Valid for how many days after it's issued?</p>
         <ValidChips value={f.valid_days} onChange={(v) => setF({ ...f, valid_days: v })} />
@@ -503,7 +503,7 @@ export function Allocate({ ctx, arg }) {
         <div className="chips">{b.data.map((x) => <button key={x.id} className={"chip" + (bt.id === x.id ? " on" : "")} onClick={() => setBatch(x.id)}>{x.code}</button>)}</div>
         <p className="muted">{maxEnd < bt.end ? <>Next free numbers in {bt.code}: #{maxEnd + 1} – #{bt.end} <button type="button" className="linkbtn" style={{ display: "inline", padding: 0 }} onClick={nextFree}>Use next free</button></> : `Every number in ${bt.code} is allocated. Print a new batch.`}</p>
         <p className="lbl" style={{ marginTop: 6 }}>3 · Coupon numbers</p>
-        <div className="btns"><Field label="From #" id="as" value={s} onChange={(x) => setS(x.target.value)} inputMode="numeric" /><Field label="To #" id="ae" value={e} onChange={(x) => setE(x.target.value)} inputMode="numeric" /></div>
+        <div className="btns"><Field label="From #" id="as" kind="number" value={s} onChange={(x) => setS(x.target.value)} /><Field label="To #" id="ae" kind="number" value={e} onChange={(x) => setE(x.target.value)} /></div>
         <div className={"banner " + (ok ? "ok" : "bad")}>{msg}</div>
         <button className="btn" style={{ width: "100%" }} disabled={!ok || busy} onClick={save}>Allocate coupons</button>
       </div>

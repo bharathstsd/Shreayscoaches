@@ -449,9 +449,9 @@ function VisitForm({ ctx, d, onDone }) {
   return (
     <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="rowflex">
-        <Field label="Friend's mobile" id="vm" value={m} onChange={(e) => setM(e.target.value)} inputMode="numeric" placeholder="10 digits" autoComplete="off" />
+        <Field label="Friend's mobile" id="vm" kind="mobile" value={m} onChange={(e) => setM(e.target.value)} placeholder="10 digits" autoComplete="off" />
         {found ? <div style={{ flex: "1 1 180px" }}><span className="muted">Already a customer</span><div className="big" style={{ fontSize: 16 }}>{found.name} <span className={"pill " + STAGE_PILL[found.stage]}>{found.stage}</span></div></div>
-          : <Field label="Friend's name" id="vn" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoComplete="off" />}
+          : <Field label="Friend's name" id="vn" kind="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoComplete="off" />}
       </div>
       {err && <div className="alert bad">{err}</div>}
       <button className="btn" disabled={busy}>Register friend &amp; record Day 1</button>
@@ -537,7 +537,7 @@ export function IssueFlow({ ctx, d, reset, preset, want, reassign, onCancel, onF
           <div className="pick"><button className="on" onClick={() => setCust(null)}><span className="t"><b>{cust.name}</b><i>{mob(cust.mobile)} · tap to change</i></span><span className={"pill " + STAGE_PILL[cust.stage]}>{cust.stage}</span></button></div>
         ) : nc ? (
           <>
-            <div className="rowflex"><Field label="Name" id="nn" value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} placeholder="Full name" /><Field label="Mobile" id="nm" value={nc.mobile} onChange={(e) => setNc({ ...nc, mobile: e.target.value })} inputMode="numeric" placeholder="10 digits" /></div>
+            <div className="rowflex"><Field label="Name" id="nn" kind="name" value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} placeholder="Full name" /><Field label="Mobile" id="nm" kind="mobile" value={nc.mobile} onChange={(e) => setNc({ ...nc, mobile: e.target.value })} placeholder="10 digits" /></div>
             <button className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => setNc(null)}>Search existing customers instead</button>
           </>
         ) : (

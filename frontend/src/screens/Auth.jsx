@@ -31,9 +31,7 @@ export function Login({ onLogin }) {
   return (
     <div className="login">
       <div className="brand">
-        <img src="/logo.png" alt="Shreyas Wellness World" width="92" height="92" className="brand-logo" />
-        <p className="kicker">SHREYAS WELLNESS WORLD</p>
-        <h1>Shreyas Training System</h1>
+        <img src="/logo.png" alt="Shreyas Training System" width="128" height="128" className="brand-logo" />
         <p>Track every coupon, visitor and conversion across your Nutrition Clubs.</p>
         <ul><li>Print batches and give each club its own coupon range</li><li>Follow each friend from Day 1 and Day 2 to trial and CVC</li><li>See which customers and coaches bring in new members</li></ul>
       </div>
@@ -87,8 +85,8 @@ export function ChangePassword({ forced, user, onDone, onLogout, ctx }) {
       <p className="h2">{forced ? "Set your own password" : "Change password"}</p>
       {forced && <p className="muted">You logged in with a temporary password. Choose a new one to continue.</p>}
       <Field label={forced ? "Temporary password" : "Current password"} id="pc" type="password" value={cur} onChange={(e) => setCur(e.target.value)} autoComplete="current-password" required />
-      <Field label="New password (at least 8 characters)" id="p1" type="password" value={n1} onChange={(e) => setN1(e.target.value)} autoComplete="new-password" required />
-      <Field label="New password again" id="p2" type="password" value={n2} onChange={(e) => setN2(e.target.value)} autoComplete="new-password" required />
+      <Field label="New password (at least 8 characters)" id="p1" type="password" value={n1} onChange={(e) => setN1(e.target.value)} autoComplete="new-password" required kind="password" />
+      <Field label="New password again" id="p2" type="password" value={n2} onChange={(e) => setN2(e.target.value)} autoComplete="new-password" required match={n1} />
       {err && <p className="err">{err}</p>}
       {ok && !forced && <div className="banner ok">Password changed.</div>}
       <button className="btn" style={{ width: "100%" }} disabled={busy}>Save new password</button>

@@ -249,7 +249,7 @@ export function Weekly({ ctx }) {
         <Sheet title={`Checkup · ${form.name}`} onClose={() => setForm(null)}>
           <form onSubmit={(e) => { e.preventDefault(); markDone({ id: form.id, name: form.name }, { weight: form.weight, waist: form.waist }); }} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <p className="muted" style={{ margin: 0 }}>Optional. Leave blank to just mark the checkup done.</p>
-            <div className="btns"><Field label="Weight (kg)" id="ww" inputMode="decimal" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /><Field label="Waist (in)" id="wa" inputMode="decimal" value={form.waist} onChange={(e) => setForm({ ...form, waist: e.target.value })} /></div>
+            <div className="btns"><Field label="Weight (kg)" id="ww" kind="decimal" range={[20, 300]} value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /><Field label="Waist (in)" id="wa" kind="decimal" range={[10, 250]} value={form.waist} onChange={(e) => setForm({ ...form, waist: e.target.value })} /></div>
             <div className="btns"><button type="button" className="btn ghost" onClick={() => setForm(null)}>Cancel</button><button className="btn" disabled={busy}>Mark checkup done</button></div>
           </form>
         </Sheet>
@@ -271,11 +271,11 @@ export function CoachForm({ ctx, coach, onClose, onSaved, extra }) {
   return (
     <Sheet title={coach ? "Edit coach" : "New coach"} onClose={onClose}>
       <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <Field label="Coach name" id="kn" value={f.name} onChange={set("name")} required />
-        <div className="btns"><Field label="Mobile (10 digits)" id="km" value={f.mobile} onChange={set("mobile")} inputMode="numeric" required /><Field label="Herbalife ID" id="kh" value={f.herbalife_id} onChange={set("herbalife_id")} required /></div>
+        <Field label="Coach name" id="kn" kind="name" value={f.name} onChange={set("name")} required />
+        <div className="btns"><Field label="Mobile (10 digits)" id="km" kind="mobile" value={f.mobile} onChange={set("mobile")} required /><Field label="Herbalife ID" id="kh" kind="hlid" value={f.herbalife_id} onChange={set("herbalife_id")} required /></div>
         <p className="lbl" style={{ marginTop: 4 }}>Upline / sponsor</p>
-        <Field label="Upline name" id="kun" value={f.upline_name} onChange={set("upline_name")} required />
-        <div className="btns"><Field label="Upline mobile" id="kum" value={f.upline_mobile} onChange={set("upline_mobile")} inputMode="numeric" required /><Field label="Upline Herbalife ID" id="kuh" value={f.upline_herbalife_id} onChange={set("upline_herbalife_id")} required /></div>
+        <Field label="Upline name" id="kun" kind="name" value={f.upline_name} onChange={set("upline_name")} required />
+        <div className="btns"><Field label="Upline mobile" id="kum" kind="mobile" value={f.upline_mobile} onChange={set("upline_mobile")} required /><Field label="Upline Herbalife ID" id="kuh" kind="hlid" value={f.upline_herbalife_id} onChange={set("upline_herbalife_id")} required /></div>
         {extra}
         <div className="btns"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn" disabled={busy}>Save</button></div>
       </form>

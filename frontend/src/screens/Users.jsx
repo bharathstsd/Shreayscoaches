@@ -144,8 +144,8 @@ function UserForm({ ctx, user, onClose, onSaved }) {
             <button type="button" className={f.role === "ADMIN" ? "on" : ""} onClick={() => setF({ ...f, role: "ADMIN" })}><span className="t"><b>Super Admin</b><i>Sees every club, prints coupons, manages users</i></span></button>
           </div>
         )}
-        <div className="rowflex"><Field label="First name" id="uf" value={f.first_name} onChange={set("first_name")} required /><Field label="Last name" id="ul" value={f.last_name} onChange={set("last_name")} /></div>
-        <div className="rowflex"><Field label="Mobile (10 digits)" id="um" value={f.mobile} onChange={set("mobile")} inputMode="numeric" required /><Field label={owner ? "Herbalife ID" : "Herbalife ID (optional)"} id="uh" value={f.herbalife_id} onChange={set("herbalife_id")} required={owner} /></div>
+        <div className="rowflex"><Field label="First name" id="uf" kind="name" value={f.first_name} onChange={set("first_name")} required /><Field label="Last name" id="ul" kind="name" value={f.last_name} onChange={set("last_name")} /></div>
+        <div className="rowflex"><Field label="Mobile (10 digits)" id="um" kind="mobile" value={f.mobile} onChange={set("mobile")} required /><Field label={owner ? "Herbalife ID" : "Herbalife ID (optional)"} id="uh" kind="hlid" value={f.herbalife_id} onChange={set("herbalife_id")} required={owner} /></div>
         <Field label={isNew ? "Username (optional: Herbalife ID or mobile is used)" : "Username"} id="uu" value={f.username} onChange={set("username")} autoCapitalize="none" />
         {owner && (
           <Field label="Club" id="uc" as="select" value={f.club} onChange={set("club")} required={isNew}>
@@ -156,8 +156,8 @@ function UserForm({ ctx, user, onClose, onSaved }) {
         {owner && isNew && clubs.data && freeClubs.length === 0 && <p className="muted">Every active club already has an owner. Create the club first in Clubs.</p>}
         {owner && <>
           <p className="lbl" style={{ marginTop: 4 }}>Upline / sponsor</p>
-          <Field label="Name" id="un" value={f.upline_name} onChange={set("upline_name")} required />
-          <div className="rowflex"><Field label="Mobile" id="upm" value={f.upline_mobile} onChange={set("upline_mobile")} inputMode="numeric" required /><Field label="Herbalife ID" id="uph" value={f.upline_herbalife_id} onChange={set("upline_herbalife_id")} required /></div>
+          <Field label="Name" id="un" kind="name" value={f.upline_name} onChange={set("upline_name")} required />
+          <div className="rowflex"><Field label="Mobile" id="upm" kind="mobile" value={f.upline_mobile} onChange={set("upline_mobile")} required /><Field label="Herbalife ID" id="uph" kind="hlid" value={f.upline_herbalife_id} onChange={set("upline_herbalife_id")} required /></div>
         </>}
         <div className="btns"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn" disabled={busy}>{isNew ? "Create login" : "Save"}</button></div>
       </form>

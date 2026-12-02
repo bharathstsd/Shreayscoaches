@@ -4,11 +4,11 @@
   --emerald:#0F3B32; --emerald-2:#0F5B48; --mint:#EEF5F1; --ivory:#F6F3EC; --paper:#FFFFFF;
   --ink:#1C2A26; --muted:#56655F; --line:#E3DED2; --gold:#B48A2C; --gold-soft:#F6EEDA; --gold-ink:#6E5212;
   --rose:#8E2F2A; --rose-soft:#F7E4E2; --grey-soft:#ECEAE4;
-  --display:'Cormorant Garamond',Georgia,serif; --body:Jost,'Segoe UI',system-ui,sans-serif;
+  --display:Inter,'Segoe UI',system-ui,-apple-system,sans-serif; --body:Inter,'Segoe UI',system-ui,-apple-system,sans-serif;
   color-scheme:light;
 }
 html,body,#root{height:100%}
-body{margin:0;background:var(--ivory);color:var(--ink);font:400 15px/1.45 var(--body)}
+body{margin:0;background:var(--ivory);color:var(--ink);font:400 15px/1.5 var(--body);font-feature-settings:'cv11','ss01';-webkit-font-smoothing:antialiased}
 *{box-sizing:border-box}
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--gold);outline-offset:2px}
@@ -30,7 +30,7 @@ button,input{font:inherit;color:inherit}
 .login .form > *{width:100%;max-width:420px;display:flex;flex-direction:column;gap:12px}
 @container app (min-width:900px){
   .login{grid-template-columns:1.1fr 1fr}
-  .login .brand{align-items:flex-start;text-align:left;padding:64px}
+  .login .brand{align-items:center;text-align:center;padding:64px}
   .login .brand ul{display:grid}
   .login .form{align-items:center;padding:48px}
 }
@@ -580,7 +580,7 @@ td.clip{max-width:200px;overflow:hidden;text-overflow:ellipsis}
 .login .form .login-lang{align-self:flex-end;width:auto!important;max-width:none!important;flex-direction:row!important;margin-bottom:8px}
 .login .form{flex-direction:column;align-items:center}
 .menu-lang{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px 10px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--line);margin-bottom:4px}
-.lang-te{--body:Jost,'Noto Sans Telugu','Segoe UI',system-ui,sans-serif;--display:'Cormorant Garamond','Noto Sans Telugu',Georgia,serif}
+.lang-te{--body:Inter,'Noto Sans Telugu','Segoe UI',system-ui,sans-serif;--display:Inter,'Noto Sans Telugu','Segoe UI',system-ui,sans-serif}
 .lang-te body{line-height:1.6}
 .lang-te .eyebrow,.lang-te .kicker,.lang-te .dx-kick,.lang-te .lb-h,.lang-te .lbl{letter-spacing:.02em}
 .lang-te .pg,.lang-te h1,.lang-te h2,.lang-te .dx-headline{font-weight:600;line-height:1.35}
@@ -609,3 +609,11 @@ td.clip{max-width:200px;overflow:hidden;text-overflow:ellipsis}
 .guide .g-btns{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
 .guide .g-btns .btn{width:auto}
 @media (prefers-reduced-motion:reduce){.guide .g-ring.tap,.guide .g-dot{animation:none}}
+
+/* Inter headings: tighter tracking */
+.h2,h1.pg,h2.sec,.desk h2,.guide h3,.dx-headline{letter-spacing:-.02em}
+.kpi b,.kc .v,.ctk b,.gauge .bn,.dx-big .num,.dx-col .v,.dx-kpi .v,.lb .cv b,.dx-inv .big .num,.dx-stock .big .num,.dx-pulse .n{letter-spacing:-.03em}
+/* form checks */
+.f .ferr{display:block;margin-top:4px;font:500 12.5px/1.35 var(--body);color:#B3261E;letter-spacing:0;text-transform:none}
+.f .fhint{display:block;margin-top:4px;font:400 12px/1.35 var(--body);color:var(--muted)}
+.inp.bad{border-color:#B3261E!important;box-shadow:0 0 0 3px rgba(179,38,30,.12)}

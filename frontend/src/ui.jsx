@@ -56,12 +56,56 @@ export const Kv = ({ k, v }) => (
   <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 14 }}><span>{k}</span><b style={{ textAlign: "right" }}>{v}</b></div>
 );
 
-export function Field({ label, id, as, children, ...props }) {
+// ---- form checks. kind: mobile | name | hlid | pin | number | decimal | password; range=[lo, hi] for number / decimal
+const KIND = {
+  mobile: { clean: (v) => { let d = v.replace(/\D/g, ""); if (d.length > 10 && d.startsWith("91")) d = d.slice(2); if (d.length > 10 && d.startsWith("0")) d = d.slice(1); return d.slice(0, 10); },
+            check: (v) => (v.length < 10 ? `Enter all 10 digits (${v.length} of 10 typed).` : /^[6-9]/.test(v) ? "" : "A mobile number starts with 6, 7, 8 or 9."),
+            attrs: { inputMode: "numeric", autoComplete: "tel-national" } },
+  name: { clean: (v) => v.replace(/\s{2,}/g, " ").slice(0, 120),
+          check: (v) => { const t = v.trim(); if (/\d/.test(t)) return "Names can't have numbers."; if (/[^\p{L}\p{M}\s.'-]/u.test(t)) return "Use letters only (. ' - allowed)."; if (t.replace(/[^\p{L}]/gu, "").length < 2) return "Enter at least 2 letters."; return ""; },
+          attrs: { autoCapitalize: "words", autoComplete: "off" } },
+  hlid: { clean: (v) => v.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 20),
+          check: (v) => (v.length < 4 ? "Herbalife ID is too short." : /[0-9]/.test(v) ? "" : "A Herbalife ID has numbers in it."),
+          attrs: { autoCapitalize: "characters", autoComplete: "off", spellCheck: false } },
+  pin: { clean: (v) => v.replace(/\D/g, "").slice(0, 6),
+         check: (v) => (v.length !== 6 ? "Pincode has 6 digits." : v[0] === "0" ? "A pincode can't start with 0." : ""),
+         attrs: { inputMode: "numeric" } },
+  number: { clean: (v) => v.replace(/\D/g, "").slice(0, 9), check: () => "", attrs: { inputMode: "numeric" } },
+  decimal: { clean: (v) => { const s = v.replace(",", ".").replace(/[^\d.]/g, ""); const i = s.indexOf("."); return (i < 0 ? s : s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, "").slice(0, 1)).slice(0, 6); },
+             check: (v) => (v === "." ? "Enter a number." : ""), attrs: { inputMode: "decimal" } },
+  password: { clean: (v) => v, check: (v) => (v.length < 8 ? `At least 8 characters (${v.length} typed).` : ""), attrs: {} },
+};
+
+export function fieldError(kind, value, { required, range, label } = {}) {
+  const v = String(value ?? "");
+  if (!v.trim()) return required ? `${label ? String(label).replace(/\s*\(.*\)\s*$/, "") : "This"} is required.` : "";
+  const k = KIND[kind];
+  const e = k ? k.check(v) : "";
+  if (e) return e;
+  if (range && v !== "") { const n = Number(v); if (!(n >= range[0] && n <= range[1])) return `Should be between ${range[0]} and ${range[1]}.`; }
+  return "";
+}
+
+export function Field({ label, id, as, children, kind, range, hint, match, onChange, onBlur, ...props }) {
+  const [touched, setTouched] = useState(false);
+  const ref = useRef(null);
+  const k = KIND[kind];
+  let err = kind || range ? fieldError(kind, props.value, { required: props.required, range, label }) : "";
+  if (!err && match !== undefined && props.value && props.value !== match) err = "Doesn't match.";
+  const fmtErr = err && String(props.value ?? "").trim() ? err : "";     // empty + required: the browser asks for it
+  useEffect(() => { ref.current && ref.current.setCustomValidity && ref.current.setCustomValidity(fmtErr); }, [fmtErr]);
+  const change = (e) => {
+    if (k && e.target.value !== undefined) { const c = k.clean(e.target.value); if (c !== e.target.value) e.target.value = c; }
+    onChange && onChange(e);
+  };
+  const common = { className: "inp" + (touched && err ? " bad" : ""), id, ref, onChange: change, "aria-invalid": touched && !!err,
+    onBlur: (e) => { setTouched(true); onBlur && onBlur(e); }, onInvalid: () => setTouched(true) };
   return (
     <label className="f" htmlFor={id}>{label}
-      {as === "textarea" ? <textarea className="inp" id={id} {...props} /> :
-       as === "select" ? <select className="inp" id={id} {...props}>{children}</select> :
-       <input className="inp" id={id} {...props} />}
+      {as === "textarea" ? <textarea {...props} {...common} /> :
+       as === "select" ? <select {...props} {...common}>{children}</select> :
+       <input {...(k ? k.attrs : {})} {...props} {...common} />}
+      {touched && err ? <span className="ferr" role="alert">{err}</span> : hint ? <span className="fhint">{hint}</span> : null}
     </label>
   );
 }

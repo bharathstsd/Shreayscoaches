@@ -108,8 +108,8 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
   return (
     <Sheet title={title || (customer ? "Edit customer" : "New customer")} onClose={onClose}>
       <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "74vh", overflowY: "auto" }}>
-        <Field label="Full name" id="fn" value={f.name} onChange={set("name")} required autoFocus={isNew} />
-        <Field label="Mobile (10 digits)" id="fm" value={f.mobile} onChange={set("mobile")} inputMode="numeric" required />
+        <Field label="Full name" id="fn" kind="name" value={f.name} onChange={set("name")} required autoFocus={isNew} />
+        <Field label="Mobile (10 digits)" id="fm" kind="mobile" value={f.mobile} onChange={set("mobile")} required />
         {isNew && <fieldset className="src">
           <legend className="lbl">How did they come?</legend>
           <div className="seg-h" role="radiogroup">
@@ -117,13 +117,13 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
           </div>
           <p className="hint">{(SOURCES.find((x) => x[0] === f.source) || [])[2]}</p>
           {f.source === "COUPON" && <>
-            <Field label="Coupon number" id="fi" value={f.invite_number} onChange={(e) => setF({ ...f, invite_number: e.target.value, invite_batch: "" })} inputMode="numeric" placeholder="e.g. 35" required />
+            <Field label="Coupon number" id="fi" kind="number" value={f.invite_number} onChange={(e) => setF({ ...f, invite_number: e.target.value, invite_batch: "" })} placeholder="e.g. 35" required />
             <CouponLookup ctx={ctx} number={f.invite_number} batch={f.invite_batch} setBatch={(b) => setF((x) => ({ ...x, invite_batch: b }))} onState={setCoupon} />
           </>}
           {f.source === "EXTERNAL" && <>
             <div className="btns">
               <Field label="Referred by (name)" id="frn" value={f.referrer_name} onChange={set("referrer_name")} placeholder="e.g. Sunita" required />
-              <Field label="Their mobile (optional)" id="frm" value={f.referrer_mobile} onChange={set("referrer_mobile")} inputMode="numeric" />
+              <Field label="Their mobile (optional)" id="frm" kind="mobile" value={f.referrer_mobile} onChange={set("referrer_mobile")} />
             </div>
             <Field label="Where are they from? (optional)" id="frs" value={f.source_note} onChange={set("source_note")} placeholder="e.g. Sneha Wellness World, Chittoor" />
           </>}

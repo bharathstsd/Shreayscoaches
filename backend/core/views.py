@@ -24,7 +24,7 @@ from .auth import AdminOnly, NotSupervisor
 from .errors import Forbidden, Rule
 from .helpers import (trial_state, sync_head_coach, head_coach, club_owner, stage, parse_date, number, issue_status, audit, can_change, upline, clean_mobile, club_json, coach_for, coach_json, customer_for, customer_json, d,
                       get_scoped, issue_json, read_club, require_change, scoped, snapshot, text, trial_json, user_json,
-                      visit_json, write_club)
+                      visit_json, write_club, person_name, hl_id)
 from .models import (Allocation, AuditLog, Club, Coach, CouponIssue, CouponUnit, Customer, CvcMembership,
                      PasswordResetRequest, PrintBatch, Redemption, ReferralVisit, Trial, User, WeeklyResult)
 
@@ -214,14 +214,14 @@ def _admin_detail(request, u):
         return Response({"ok": True, "deactivated": True, "message": f"{u.get_full_name() or u.username} can no longer log in."})
     for f in ("first_name", "last_name"):
         if f in data:
-            setattr(u, f, text(data, f, f == "first_name", max_len=150))
+            setattr(u, f, person_name(data, f, f == "first_name", label="First name" if f == "first_name" else "Last name", max_len=150))
     if "mobile" in data:
         m = clean_mobile(data.get("mobile"))
         if User.objects.filter(mobile=m).exclude(pk=u.pk).exists():
             raise Rule("That mobile number is already used by another account.")
         u.mobile = m
     if "herbalife_id" in data:
-        u.herbalife_id = text(data, "herbalife_id", False, max_len=40)
+        u.herbalife_id = hl_id(data, "herbalife_id", False, max_len=40)
     if "username" in data:
         u.username = _username(data.get("username"), exclude=u.pk)
     if data.get("is_active"):
@@ -320,13 +320,13 @@ def _welcome(u, pw):
 def _create_owner(request, club, data):
     """New Club Owner login for a club (used by New club, Users and Change Club Owner)."""
     mobile = clean_mobile(data.get("mobile"))
-    hid = text(data, "herbalife_id", label="Owner's Herbalife ID", max_len=40)
+    hid = hl_id(data, "herbalife_id", label="Owner's Herbalife ID", max_len=40)
     username = _username(text(data, "username", False, max_len=150) or hid)
     if User.objects.filter(mobile=mobile).exists():
         raise Rule("That mobile number is already used by another login.")
     up = upline(data, required=True)
     pw = temp_password()
-    u = User(username=username, first_name=text(data, "first_name", label="Owner's name", max_len=150), last_name=text(data, "last_name", False, max_len=150),
+    u = User(username=username, first_name=person_name(data, "first_name", label="Owner's name", max_len=150), last_name=person_name(data, "last_name", False, label="Last name", max_len=150),
              role="OWNER", club=club, mobile=mobile, herbalife_id=hid, must_change_password=True, **up,
              temp_password_expires=timezone.now() + timedelta(hours=settings.TEMP_PASSWORD_TTL_HOURS))
     u.set_password(pw)
@@ -411,7 +411,7 @@ def users(request):
         if not club.is_active:
             raise Forbidden(f"{club.name} is disabled. Enable the club before adding staff.")
     mobile = clean_mobile(data.get("mobile"))
-    hid = text(data, "herbalife_id", role == "OWNER", label="Herbalife ID", max_len=40)
+    hid = hl_id(data, "herbalife_id", role == "OWNER", label="Herbalife ID", max_len=40)
     username = _username(text(data, "username", False, max_len=150) or hid or mobile)
     if User.objects.filter(mobile=mobile).exists():
         raise Rule("That mobile number is already used by another account.")
@@ -430,7 +430,7 @@ def users(request):
         raise Rule(f"A Super Admin runs {club.name}. Use Change Club Owner to hand it to a Club Owner.")
     up = upline(data, required=(role == "OWNER"))
     pw = temp_password()
-    u = User(username=username, first_name=text(data, "first_name", label="Name", max_len=150), last_name=text(data, "last_name", False, max_len=150),
+    u = User(username=username, first_name=person_name(data, "first_name", label="Name", max_len=150), last_name=person_name(data, "last_name", False, label="Last name", max_len=150),
              role=role, club=club, mobile=mobile, herbalife_id=hid, must_change_password=True, is_staff=(role == "ADMIN"), **up,
              temp_password_expires=timezone.now() + timedelta(hours=settings.TEMP_PASSWORD_TTL_HOURS))
     u.set_password(pw)
@@ -481,9 +481,9 @@ def user_detail(request, pk):
     data = request.data
     for f in ("first_name", "last_name"):
         if f in data:
-            setattr(u, f, text(data, f, f == "first_name", max_len=150))
+            setattr(u, f, person_name(data, f, f == "first_name", label="First name" if f == "first_name" else "Last name", max_len=150))
     if "herbalife_id" in data:
-        u.herbalife_id = text(data, "herbalife_id", label="Herbalife / Staff ID", max_len=40)
+        u.herbalife_id = hl_id(data, "herbalife_id", label="Herbalife / Staff ID", max_len=40)
     if "upline_name" in data:
         for k, v in upline(data, required=(u.role == "OWNER")).items():
             setattr(u, k, v)
@@ -522,9 +522,9 @@ def coaches(request):
         raise Forbidden("Only the Club Owner or Super Admin can add coaches.")
     club = write_club(request, request.data)
     mob = clean_mobile(request.data.get("mobile"))
-    hid = text(request.data, "herbalife_id", label="Coach Herbalife ID", max_len=40)
+    hid = hl_id(request.data, "herbalife_id", label="Coach Herbalife ID", max_len=40)
     _coach_dupes(club, mob, hid)
-    c = Coach.objects.create(club=club, name=text(request.data, "name", label="Coach name", max_len=120),
+    c = Coach.objects.create(club=club, name=person_name(request.data, "name", label="Coach name", max_len=120),
                              mobile=mob, herbalife_id=hid, created_by=request.user, **upline(request.data))
     audit(request, "create", "coach", c, after=coach_json(c))
     return Response(coach_json(c), status=201)
@@ -550,11 +550,11 @@ def coach_detail(request, pk):
         raise Rule("This is the Head coach (the Club Owner). Change their details in Users or on the club page.")
     before = coach_json(c)
     if "name" in request.data:
-        c.name = text(request.data, "name", label="Coach name", max_len=120)
+        c.name = person_name(request.data, "name", label="Coach name", max_len=120)
     if "mobile" in request.data:
         c.mobile = clean_mobile(request.data.get("mobile"))
     if "herbalife_id" in request.data:
-        c.herbalife_id = text(request.data, "herbalife_id", label="Coach Herbalife ID", max_len=40)
+        c.herbalife_id = hl_id(request.data, "herbalife_id", label="Coach Herbalife ID", max_len=40)
     if "upline_name" in request.data:
         for k, v in upline(request.data).items():
             setattr(c, k, v)
@@ -820,7 +820,7 @@ def create_customer(request, club, data):
     gender = text(data, "gender", False, max_len=10)
     if gender and gender not in ("Female", "Male", "Other"):
         raise Rule("Choose Female, Male or Other.")
-    return Customer.objects.create(club=club, name=text(data, "name", label="Customer name", max_len=120), mobile=mobile,
+    return Customer.objects.create(club=club, name=person_name(data, "name", label="Customer name", max_len=120), mobile=mobile,
                                    gender=gender, dob=_dob(data.get("dob")), notes=text(data, "notes", False, max_len=2000),
                                    coach=coach_for(club, data.get("coach"), required=False), created_by=request.user)
     # coach_for falls back to the Head coach when none is picked
@@ -849,7 +849,7 @@ def customer_detail(request, pk):
     before = customer_json(c)
     data = request.data
     if "name" in data:
-        c.name = text(data, "name", label="Customer name", max_len=120)
+        c.name = person_name(data, "name", label="Customer name", max_len=120)
     if "mobile" in data:
         m = clean_mobile(data.get("mobile"))
         if m != c.mobile:
@@ -1199,7 +1199,7 @@ def visits(request):
                 if mob == inviter.mobile:
                     raise Rule(f"This is {inviter.name}'s own number. A customer can't use their own coupon. It's meant for a friend.")
                 _check_new_visitor(request, club, mob)
-                visitor = create_customer(request, club, {"name": text(data, "visitor_name", label="Friend's name", max_len=120), "mobile": mob})
+                visitor = create_customer(request, club, {"name": person_name(data, "visitor_name", label="Friend's name", max_len=120), "mobile": mob})
                 audit(request, "create", "customer", visitor, after=customer_json(visitor))
         v = register_visit(request, club, issue, visitor, data.get("coach"), bool(data.get("day1")))
     return Response(visit_json(v), status=201)

@@ -272,10 +272,10 @@ class V2Tests(FlowBase):
         self.assertIn("future", self.ow.post("/api/customers", {"name": "Baby", "mobile": "9123123123", "dob": "2099-01-01"}, format="json").data["error"])
 
     def test_coach_duplicates(self):
-        up = {"upline_name": "U", "upline_mobile": "9848143809", "upline_herbalife_id": "W2"}
-        self.assertEqual(self.ow.post("/api/coaches", {"name": "A", "mobile": "9555500001", "herbalife_id": "W77", **up}, format="json").status_code, 201)
-        self.assertIn("already uses mobile", self.ow.post("/api/coaches", {"name": "B", "mobile": "9555500001", "herbalife_id": "W78", **up}, format="json").data["error"])
-        self.assertIn("Herbalife ID", self.ow.post("/api/coaches", {"name": "B", "mobile": "9555500002", "herbalife_id": "w77", **up}, format="json").data["error"])
+        up = {"upline_name": "Usha", "upline_mobile": "9848143809", "upline_herbalife_id": "W2000002"}
+        self.assertEqual(self.ow.post("/api/coaches", {"name": "Anil", "mobile": "9555500001", "herbalife_id": "W7700077", **up}, format="json").status_code, 201)
+        self.assertIn("already uses mobile", self.ow.post("/api/coaches", {"name": "Bala", "mobile": "9555500001", "herbalife_id": "W7800078", **up}, format="json").data["error"])
+        self.assertIn("Herbalife ID", self.ow.post("/api/coaches", {"name": "Bala", "mobile": "9555500002", "herbalife_id": "w7700077", **up}, format="json").data["error"])
 
     def test_super_admin_as_owner(self):
         c = APIClient()
@@ -365,9 +365,9 @@ class V3Tests(FlowBase):
 
 class V4Tests(FlowBase):
     def test_club_with_new_owner_in_one_step_and_head_coach(self):
-        up = {"upline_name": "Giri", "upline_mobile": "9676011011", "upline_herbalife_id": "W1"}
+        up = {"upline_name": "Giri", "upline_mobile": "9676011011", "upline_herbalife_id": "W1000001"}
         r = self.ad.post("/api/clubs", {"name": "Tirupati Club", "city": "Tirupati", "owner": {"mode": "new", "first_name": "Jack", "mobile": "9555512345",
-                                                                                                 "herbalife_id": "W55", **up}}, format="json")
+                                                                                                 "herbalife_id": "W5500055", **up}}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
         self.assertTrue(r.data["login"]["password"])
         cid = r.data["id"]
@@ -383,7 +383,7 @@ class V4Tests(FlowBase):
         self.assertEqual(c["coach_name"], "Jack")
         self.assertIn("Head coach", jack.patch(f"/api/coaches/{head.id}", {"name": "X"}, format="json").data["error"])
         # change club owner: the new owner becomes Head coach
-        r = self.ad.post("/api/users", {"role": "OWNER", "club": cid, "replace": True, "first_name": "Mary", "mobile": "9555512346", "herbalife_id": "W56", **up}, format="json")
+        r = self.ad.post("/api/users", {"role": "OWNER", "club": cid, "replace": True, "first_name": "Mary", "mobile": "9555512346", "herbalife_id": "W5600056", **up}, format="json")
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(Coach.objects.get(club_id=cid, is_head=True, is_active=True).name, "Mary")
         self.assertFalse(User.objects.get(mobile="9555512345").is_active)
@@ -408,14 +408,14 @@ class V4Tests(FlowBase):
 class AccountTests(Base):
     def test_only_club_owner_logins_and_unique_mobile(self):
         ad = self.as_(self.admin)
-        up = {"upline_name": "U", "upline_mobile": "9848143809", "upline_herbalife_id": "W2"}
-        r = ad.post("/api/users", {"role": "SUPERVISOR", "club": self.b.id, "first_name": "S", "mobile": "9000000099", "herbalife_id": "HL9", **up}, format="json")
+        up = {"upline_name": "Usha", "upline_mobile": "9848143809", "upline_herbalife_id": "W2000002"}
+        r = ad.post("/api/users", {"role": "SUPERVISOR", "club": self.b.id, "first_name": "Sita", "mobile": "9000000099", "herbalife_id": "HL900009", **up}, format="json")
         self.assertIn("Choose Club Owner or Super Admin", r.data["error"])
-        r = ad.post("/api/users", {"role": "OWNER", "club": self.a.id, "first_name": "S", "mobile": "9000000099", "herbalife_id": "HL9", **up}, format="json")
+        r = ad.post("/api/users", {"role": "OWNER", "club": self.a.id, "first_name": "Sita", "mobile": "9000000099", "herbalife_id": "HL900009", **up}, format="json")
         self.assertIn("already has an active", r.data["error"])
-        r = ad.post("/api/users", {"role": "OWNER", "club": self.b.id, "first_name": "S", "mobile": "9000000001", "herbalife_id": "HL9", **up}, format="json")
+        r = ad.post("/api/users", {"role": "OWNER", "club": self.b.id, "first_name": "Sita", "mobile": "9000000001", "herbalife_id": "HL900009", **up}, format="json")
         self.assertIn("mobile", r.data["error"])
-        r = ad.post("/api/users", {"role": "OWNER", "club": self.b.id, "first_name": "S", "mobile": "9000000099", **up}, format="json")
+        r = ad.post("/api/users", {"role": "OWNER", "club": self.b.id, "first_name": "Sita", "mobile": "9000000099", **up}, format="json")
         self.assertIn("Herbalife", r.data["error"])
 
     def test_separate_logins_and_login_log(self):
@@ -461,7 +461,7 @@ class AccountTests(Base):
         r = ow.post("/api/coaches", {"name": "Giri", "mobile": "9676011011", "herbalife_id": "W1578045"}, format="json")
         self.assertIn("Upline", r.data["error"])
         r = ow.post("/api/coaches", {"name": "Giri", "mobile": "9676011011", "herbalife_id": "W1578045", "upline_name": "Naidu",
-                                     "upline_mobile": "9000000000", "upline_herbalife_id": "W1"}, format="json")
+                                     "upline_mobile": "9000000000", "upline_herbalife_id": "W1000001"}, format="json")
         self.assertEqual(r.status_code, 201)
 
     def test_excel_upload_check_then_create(self):
@@ -553,10 +553,10 @@ class V5Tests(FlowBase):
 
     def test_customer_list_pages_sort_and_action(self):
         for k in range(30):
-            self.customer(self.ow, f"Cust {k:02d}", f"97000000{k:02d}", self.coach)
+            self.customer(self.ow, "Cust " + "AB"[k // 26] + chr(97 + k % 26), f"97000000{k:02d}", self.coach)
         d = self.ow.get("/api/list/customers?size=10&sort=name").data
         self.assertEqual((d["total"], d["pages"], d["size"]), (32, 4, 10))
-        self.assertEqual(d["results"][0]["name"], "Cust 00")
+        self.assertEqual(d["results"][0]["name"], "Cust Aa")
         self.assertEqual(self.ow.get("/api/list/customers?size=10&sort=-name").data["results"][0]["name"], "Suresh")
         self.assertEqual(self.ow.get("/api/list/customers?size=10&page=99").data["page"], 4)
         # a trial waiting for Day 1 needs action today
@@ -648,3 +648,28 @@ class KeepAdminTests(FlowBase):
         call_command("clean_data", level="everything", yes=True, keep_admin=keep.username, stdout=open("/dev/null", "w"))
         self.assertEqual(list(User.objects.values_list("username", flat=True)), [keep.username])
         self.assertEqual(Club.objects.count(), 0)
+
+
+class ValidationTests(FlowBase):
+    def test_names_mobiles_and_herbalife_ids(self):
+        post = lambda body: self.ow.post("/api/customers", body, format="json")
+        self.assertIn("numbers", post({"name": "Ravi2", "mobile": "9123400001"}).data["error"])
+        self.assertIn("letters", post({"name": "R@vi", "mobile": "9123400001"}).data["error"])
+        self.assertIn("2 letters", post({"name": "R", "mobile": "9123400001"}).data["error"])
+        self.assertIn("10-digit", post({"name": "Ravi Kumar", "mobile": "5123400001"}).data["error"])
+        self.assertIn("10-digit", post({"name": "Ravi Kumar", "mobile": "91234"}).data["error"])
+        r = post({"name": "  శ్రీనివాస్   రెడ్డి ", "mobile": "+91 91234 00002"})
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Customer.objects.get(mobile="9123400002").name, "శ్రీనివాస్ రెడ్డి")
+        self.assertEqual(post({"name": "D'Souza Mary-Ann K.", "mobile": "9123400003"}).status_code, 201)
+        up = {"upline_name": "Usha", "upline_mobile": "9848143809", "upline_herbalife_id": "w2000002"}
+        bad = self.ow.post("/api/coaches", {"name": "Anil", "mobile": "9555500011", "herbalife_id": "ABCD", **up}, format="json")
+        self.assertIn("Herbalife ID", bad.data["error"])
+        bad = self.ow.post("/api/coaches", {"name": "Anil", "mobile": "9555500011", "herbalife_id": "W1", **up}, format="json")
+        self.assertIn("Herbalife ID", bad.data["error"])
+        r = self.ow.post("/api/coaches", {"name": "Anil", "mobile": "9555500011", "herbalife_id": " w12 34567 ", **up}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        c = Coach.objects.get(mobile="9555500011")
+        self.assertEqual((c.herbalife_id, c.upline_herbalife_id), ("W1234567", "W2000002"))
+        self.assertIn("Upline", self.ow.post("/api/coaches", {"name": "Bala", "mobile": "9555500012", "herbalife_id": "W7654321",
+                                                              **up, "upline_name": "U2"}, format="json").data["error"])
