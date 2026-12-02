@@ -309,7 +309,8 @@ export function DeskPage({ ctx, arg }) {
 }
 
 function Desk({ ctx, initial, onChange }) {
-  const preset = initial && String(initial).startsWith("c") ? String(initial).slice(1) : null;   // "c12" = issuing to customer 12
+  // "c12" = issuing to customer 12; "c12-WEEKLY" = and pick that purpose
+  const [preset, want] = initial && String(initial).startsWith("c") ? String(initial).slice(1).split("-") : [null, null];
   const [num, setNum] = useState(preset ? "" : initial || "");
   const [hint, setHint] = useState(null);
   const [d, setD] = useState(null);
@@ -327,7 +328,8 @@ function Desk({ ctx, initial, onChange }) {
   }
   useEffect(() => {
     if (preset) {
-      api("desk/next", { club: ctx.club }).then((x) => { if (x.number) { setNum(String(x.number)); setHint(x); } }).catch(() => {});
+      // open the issue panel on the next coupon in stock straight away; staff can still type another number
+      api("desk/next", { club: ctx.club }).then((x) => { if (x.number) { setNum(String(x.number)); setHint(x); lookup(x.number, x.batch); } }).catch(() => {});
       api(`customers/${preset}`, { club: ctx.club }).then((c) => setHint((h) => ({ ...(h || {}), customer: c }))).catch(() => {});
       setTimeout(() => inp.current && inp.current.focus(), 0);
     } else if (initial) lookup(initial);
@@ -345,11 +347,11 @@ function Desk({ ctx, initial, onChange }) {
           <button className="btn" disabled={loading}>{loading ? <span className="spin" /> : "Go"}</button>
         </form>
         {hint && hint.customer ? (
-          <p className="hint" style={{ color: "#fff" }}>Issuing a coupon to <b>{hint.customer.name}</b>.{hint.number ? <> Next in stock: <b>{hint.label}</b>. Check it matches the leaflet, then tap Go.</> : " Type the number on the leaflet."}</p>
+          <p className="hint" style={{ color: "#fff" }}>Issuing a coupon to <b>{hint.customer.name}</b>.{hint.number ? <> Showing the next coupon in stock, <b>{hint.label}</b>. If the leaflet in your hand has another number, type it and tap Go.</> : " Type the number on the leaflet."}</p>
         ) : <p className="hint">Issue it, register the friend, record Day 1 and Day 2, or start the trial. The desk shows only the next step.</p>}
       </section>
       {err && <div className="alert bad">{err}</div>}
-      {d && <section className="panel"><DeskResult ctx={ctx} d={d} flash={flash} refresh={refresh} reset={reset} choose={(b) => lookup(d.number, b)} preset={preset} /></section>}
+      {d && <section className="panel"><DeskResult ctx={ctx} d={d} flash={flash} refresh={refresh} reset={reset} choose={(b) => lookup(d.number, b)} preset={preset} want={want} /></section>}
     </>
   );
 }
@@ -360,7 +362,7 @@ function Steps({ done, now }) {
   return <div className="steps">{L.map((l, i) => <span key={l} className={"step " + (i < done ? "done" : i === now ? "now" : "")}><span className="c">{i < done ? "✓" : i + 1}</span>{l}</span>)}</div>;
 }
 
-function DeskResult({ ctx, d, flash, refresh, reset, choose, preset }) {
+function DeskResult({ ctx, d, flash, refresh, reset, choose, preset, want }) {
   const [run, busy] = useAction();
   const [voiding, setVoiding] = useState(null);
   const [pausing, setPausing] = useState(false);
@@ -378,7 +380,7 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset }) {
       <div className="pick">{d.choices.map((c) => <button key={c.batch_id} onClick={() => choose(c.batch_id)} style={{ borderLeft: "6px solid " + c.color }}><span className="t"><b>{c.batch}</b><i>#{d.number}</i></span><span className="pill grey">{c.status}</span></button>)}</div>
     </>);
   }
-  if (d.state === "stock") return <IssueFlow ctx={ctx} d={d} reset={reset} preset={preset} />;
+  if (d.state === "stock") return <IssueFlow ctx={ctx} d={d} reset={reset} preset={preset} want={want} onFriend={() => refresh()} />;
   if (moving) return <IssueFlow ctx={ctx} d={d} reassign={{ issue: d.issue, holder: d.holder, purpose: d.purpose }} reset={() => { setMoving(false); refresh("Coupon moved."); }} onCancel={() => setMoving(false)} />;
   const giveOther = canFix && d.can_undo && ["waiting", "paused", "expired"].includes(d.state) ? <button className="linkbtn" onClick={() => setMoving(true)}>Give to another customer</button> : null;
 
@@ -418,7 +420,7 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset }) {
       {nx === "none" && <div className="rowflex"><button className="btn gold" disabled={busy} onClick={async () => { if (await call("trials", { customer: d.visitor_id }, `3-day trial started for ${d.visitor}.`)) refresh(); }}>Start 3-day trial for {d.visitor}</button><button className="btn ghost" onClick={reset}>Not now</button></div>}
       {nx === "trial_elsewhere" && <div className="alert info">Mobile {mob(d.visitor_mobile)} has already had a 3-day trial. One trial per mobile number.</div>}
       {nx === "in_trial" && <div className="rowflex"><span className="pill warn">Trial in progress</span><button className="btn ghost sm" onClick={() => ctx.go("trials")}>Mark attendance</button></div>}
-      {nx === "trial_done" && <div className="rowflex"><span className="pill warn">Trial completed</span><button className="btn gold sm" onClick={() => ctx.go("cvc")}>Convert to CVC</button></div>}
+      {nx === "trial_done" && <div className="rowflex"><span className="pill warn">Trial completed</span><button className="btn gold sm" onClick={() => ctx.go("cvc", d.visitor_id)}>Convert to CVC</button></div>}
       {nx === "cvc" && <span className="pill good" style={{ alignSelf: "flex-start" }}>CVC member</span>}
       <div className="subtle">{fix(2)}</div>
     </>);
@@ -500,7 +502,7 @@ const PURPOSE_KEY = { "3 Days Trial": "TRIAL", "CVC Membership": "CVC", "Weekly 
 const plusDays = (n) => { const x = new Date(); x.setDate(x.getDate() + Number(n || 0)); return x.toISOString().slice(0, 10); };
 
 // reassign = { issue, holder, purpose } → give an already-issued (unused) coupon to someone else instead of issuing from stock
-export function IssueFlow({ ctx, d, reset, preset, reassign, onCancel }) {
+export function IssueFlow({ ctx, d, reset, preset, want, reassign, onCancel, onFriend }) {
   const toast = useToast();
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 250);
@@ -510,13 +512,15 @@ export function IssueFlow({ ctx, d, reset, preset, reassign, onCancel }) {
   const [coach, setCoach] = useState("");
   const [purpose, setPurpose] = useState(reassign ? PURPOSE_KEY[reassign.purpose] || "TRIAL" : "TRIAL");
   const [done, setDone] = useState(null);
+  const [day1, setDay1] = useState(false);
   const coaches = useLoad("coaches", { club: ctx.club });
   const [run, busy] = useAction();
   async function pickCustomer(id) {
     const c = await run(() => api(`customers/${id}`, { club: ctx.club }));
     if (c) {
       setCust(c); setNc(null);
-      const keep = reassign && c.purposes.find((p) => p.key === PURPOSE_KEY[reassign.purpose] && !p.locked);
+      const wanted = reassign ? PURPOSE_KEY[reassign.purpose] : want;
+      const keep = wanted && c.purposes.find((p) => p.key === wanted && !p.locked);
       const first = keep || c.purposes.find((p) => !p.locked); setPurpose(first ? first.key : "");
     }
   }
@@ -546,7 +550,12 @@ export function IssueFlow({ ctx, d, reset, preset, reassign, onCancel }) {
     const text = `Hello! ${done.customer_name} has shared a Shreyas Wellness World coupon (${done.coupon}) with you. Bring it to ${ctx.clubName} for two free wellness visits (Day 1 and Day 2). Valid until ${fmtDate(done.expires_on)}.`;
     return (<>
       <div className="coupon"><Ticket d={d} /><div><span className="pill good" style={{ alignSelf: "flex-start" }}>Issued</span><span className="big">Given to {done.customer_name} · {done.purpose_label}</span><span className="muted">Valid until <b>{fmtDate(done.expires_on)}</b> · coach {done.coach_name}</span></div></div>
+      {done.purpose === "TRIAL" && done.trial && (day1
+        ? <div className="alert good">✓ Day 1 of {done.customer_name}'s 3-day trial is marked for today.</div>
+        : <div className="nextup"><span><b>{done.customer_name} is here for the trial today?</b><br /><span className="muted">Mark Day 1 now, or later from Programs.</span></span>
+            <button className="btn" style={{ width: "auto" }} disabled={busy} onClick={async () => { const r = await run(() => api(`trials/${done.trial}`, { method: "PATCH", club: ctx.club, body: { mark: 1 } }), `Day 1 marked for ${done.customer_name}.`); if (r) setDay1(true); }}>Mark Day 1 attended</button></div>)}
       <Steps done={1} now={1} />
+      {onFriend && <p className="muted" style={{ margin: 0 }}>Friend already with them? <button className="linkbtn" onClick={onFriend}>Register the friend &amp; record their Day 1</button></p>}
       <div className="rowflex">
         <a className="btn gold" style={{ textDecoration: "none" }} href={"https://wa.me/?text=" + encodeURIComponent(text)} target="_blank" rel="noopener">Share on WhatsApp</a>
         <button className="btn ghost" onClick={() => copyText(text, toast)}>Copy message</button>

@@ -137,45 +137,53 @@ export function Trials({ ctx }) {
 }
 
 export function Cvc({ ctx, arg }) {
-  const custs = useLoad("customers?limit=500", { club: ctx.club });
-  const members = useLoad("cvc", { club: ctx.club });
+  const cand = useLoad("cvc?candidates=1", { club: ctx.club });
   const [sel, setSel] = useState(arg ? Number(arg) : null);
   const [date, setDate] = useState(today());
+  const [joined, setJoined] = useState(null);
   const [run, busy] = useAction();
-  if (!custs.data || !members.data) return <Loading />;
-  const candidates = custs.data.filter((c) => c.stage === "Trial done" || c.stage === "In trial");
-  const dates = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [daysAgo(n), n === 0 ? "Today" : n === 1 ? "Yesterday" : `${n} days ago`]);
+  if (cand.error) return <p className="err">{cand.error}</p>;
+  if (!cand.data) return <Loading />;
+  const ready = cand.data.ready;
+  const c = ready.find((x) => x.customer === sel);
+  // CVC starts on or after the day the trial ended, and within the last 7 days
+  const dates = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [daysAgo(n), n === 0 ? "Today" : n === 1 ? "Yesterday" : `${n} days ago`]).filter(([iso]) => !c || iso >= c.earliest);
+  const pick = (x) => { setSel(x.customer); setDate(today()); setJoined(null); };
   async function convert() {
-    const c = candidates.find((x) => x.id === sel);
-    const r = await run(() => api("cvc", { method: "POST", club: ctx.club, body: { club: ctx.club, customer: sel, start_date: date } }), `${c.name} is now a CVC member and can get a CVC coupon.`);
-    if (r) { setSel(null); setDate(today()); custs.reload(); members.reload(); }
+    const r = await run(() => api("cvc", { method: "POST", club: ctx.club, body: { club: ctx.club, customer: sel, start_date: date } }), `${c.name} is now a CVC member.`);
+    if (r) { setJoined({ id: c.customer, name: c.name }); setSel(null); setDate(today()); cand.reload(); }
   }
   return (
     <>
       <ProgramTabs ctx={ctx} current="cvc" />
-      <p className="muted" style={{ maxWidth: "62ch" }}>Only customers who attended all 3 trial days can join CVC. The start date must be today or within the last 7 days.</p>
+      <p className="muted" style={{ maxWidth: "62ch", margin: 0 }}>Customers who finished all 3 trial days, ready to join CVC. Membership starts on or after the day the trial ended, and no more than 7 days back.</p>
+      {joined && (
+        <div className="nextup">
+          <span><b>✓ {joined.name} joined CVC.</b><br /><span className="muted">Give them their CVC coupon now so they can invite a friend.</span></span>
+          <span className="rowflex"><button className="btn gold" style={{ width: "auto" }} onClick={() => ctx.go("desk", `c${joined.id}-CVC`)}>Issue CVC coupon</button><button className="btn ghost" style={{ width: "auto" }} onClick={() => setJoined(null)}>Later</button></span>
+        </div>
+      )}
       <div className="split">
         <div className="card">
-          <p className="lbl">1 · Customer</p>
-          {candidates.length === 0 && <p className="muted">Nobody is in or has finished a trial right now.</p>}
-          {candidates.map((c) => {
-            const ok = c.stage === "Trial done";
-            return <button key={c.id} className={"row" + (sel === c.id ? " on" : "")} disabled={!ok} onClick={() => setSel(c.id)}><span className="grow"><b>{c.name}</b><span style={{ fontSize: 12 }}>{ok ? "Trial completed: eligible" : "Trial not completed yet"}</span></span></button>;
-          })}
+          <p className="lbl">1 · Ready to join ({ready.length})</p>
+          {ready.length === 0 && <p className="muted">Nobody has finished a trial and is waiting to join.{cand.data.in_trial ? ` ${cand.data.in_trial} still in a trial: they'll show up here after Day 3.` : ""}</p>}
+          {ready.map((x) => <button key={x.customer} className={"row" + (sel === x.customer ? " on" : "")} onClick={() => pick(x)}><span className="grow"><b>{x.name}</b><span style={{ fontSize: 12 }}>{mobFmt(x.mobile)} · trial ended {fmtDate(x.trial_ended)}</span></span>{sel === x.customer && <span className="tag gold">Selected</span>}</button>)}
+          {ready.length > 0 && cand.data.in_trial > 0 && <p className="muted" style={{ fontSize: 13 }}>{cand.data.in_trial} more still in a trial. <button className="linkbtn" onClick={() => ctx.go("trials")}>See trials</button></p>}
         </div>
         <div className="card">
           <p className="lbl">2 · Membership start date</p>
-          <div className="chips">{dates.map(([iso, label]) => <button key={iso} className={"chip" + (date === iso ? " on" : "")} onClick={() => setDate(iso)}>{label}</button>)}</div>
-          <p className="muted">Dates before {fmtDate(daysAgo(7))} or after {fmtDate(today())} aren't allowed.</p>
-          <button className="btn" style={{ width: "100%" }} disabled={!(sel && date) || busy} onClick={convert}>Convert to CVC</button>
-          <p className="lbl" style={{ marginTop: 10 }}>CVC members</p>
-          {members.data.length === 0 && <p className="muted">None yet.</p>}
-          {members.data.slice(0, 10).map((m) => <Kv key={m.id} k={m.customer_name} v={`since ${fmtDate(m.start_date)}${m.has_coupon ? " · coupon given" : ""}`} />)}
+          {!c ? <p className="muted">Choose a customer first.</p> : <>
+            <div className="chips">{dates.map(([iso, label]) => <button key={iso} className={"chip" + (date === iso ? " on" : "")} onClick={() => setDate(iso)}>{label}</button>)}</div>
+            <p className="muted">{c.name}'s trial ended {fmtDate(c.trial_ended)}, so CVC can start from {fmtDate(c.earliest)}.</p>
+          </>}
+          <button className="btn" style={{ width: "100%" }} disabled={!(c && date) || busy} onClick={convert}>{c ? `Convert ${c.name} to CVC` : "Convert to CVC"}</button>
         </div>
       </div>
     </>
   );
 }
+
+const mobFmt = (m) => (m && m.length === 10 ? `${m.slice(0, 5)} ${m.slice(5)}` : m || "");
 
 export function Weekly({ ctx }) {
   const custs = useLoad("customers?limit=500", { club: ctx.club });
@@ -185,43 +193,64 @@ export function Weekly({ ctx }) {
   if (!custs.data || !results.data) return <Loading />;
   const members = custs.data.filter((c) => c.stage === "CVC member");
   const monday = (() => { const d = new Date(); const day = (d.getDay() + 6) % 7; d.setDate(d.getDate() - day); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); })();
-  async function save(e) {
-    e.preventDefault();
-    const r = await run(() => api("weekly", { method: "POST", club: ctx.club, body: { club: ctx.club, customer: form.customer, week_start: monday, weight: form.weight, waist: form.waist } }), "Checkup saved.");
-    if (r) { setForm(null); results.reload(); }
-  }
-  async function approve(w) {
-    const r = await run(() => api(`weekly/${w.id}/approve`, { method: "POST", club: ctx.club }), `${w.customer_name} can now get a Weekly Results coupon.`);
-    if (r) results.reload();
-  }
+  const thisWeek = Object.fromEntries(results.data.filter((w) => w.week_start === monday).map((w) => [w.customer, w]));
   const canApprove = ctx.isAdmin || ctx.role === "OWNER";
+  const reload = () => { results.reload(); custs.reload(); };
+  async function markDone(c, extra) {
+    const r = await run(() => api("weekly", { method: "POST", club: ctx.club, body: { club: ctx.club, customer: c.id, week_start: monday, ...(extra || {}) } }), `Checkup done for ${c.name}.`);
+    if (r) { setForm(null); reload(); }
+  }
+  // Owner/Admin: approving the award and issuing the coupon is one tap
+  async function issueWeekly(w) {
+    if (!w.award_approved) {
+      const ok = await run(() => api(`weekly/${w.id}/approve`, { method: "POST", club: ctx.club }));
+      if (!ok) return;
+    }
+    ctx.go("desk", `c${w.customer}-WEEKLY`);
+  }
+  const action = (w, old) => w.has_coupon ? <span className="tag gold">Coupon given</span>
+    : old && !w.award_approved ? null
+    : canApprove ? <button className="chip act" disabled={busy} onClick={() => issueWeekly(w)}>Issue weekly coupon</button>
+    : w.award_approved ? <button className="chip act" onClick={() => ctx.go("desk", `c${w.customer}-WEEKLY`)}>Issue weekly coupon</button>
+    : <span className="tag">Owner approves the coupon</span>;
+  const todo = members.filter((c) => !thisWeek[c.id]), done = members.filter((c) => thisWeek[c.id]);
   return (
     <>
       <ProgramTabs ctx={ctx} current="weekly" />
-      <p className="muted">Weekly checkups are for CVC members. An approved Best Results award earns a coupon.</p>
+      <p className="muted" style={{ margin: 0 }}>Mark each CVC member's checkup for the week. After the checkup you can give them a Weekly Results coupon in one tap.</p>
       <div className="split">
         <div className="card">
-          <p className="lbl">Record this week's checkup (week of {fmtDate(monday)})</p>
+          <p className="lbl">This week (from {fmtDate(monday)}) · {done.length} of {members.length} done</p>
           {members.length === 0 && <p className="muted">No CVC members yet.</p>}
-          {members.map((c) => <button key={c.id} className="row" onClick={() => setForm({ customer: c.id, name: c.name, weight: "", waist: "" })}><span className="grow"><b>{c.name}</b><span className="muted">{c.mobile}</span></span><span className="tag">Add checkup</span></button>)}
+          {todo.map((c) => (
+            <div key={c.id} className="row" style={{ cursor: "default" }}>
+              <span className="grow"><b>{c.name}</b><span className="muted">{mobFmt(c.mobile)} · <button className="linkbtn" style={{ fontSize: 12 }} onClick={() => setForm({ id: c.id, name: c.name, weight: "", waist: "" })}>add weight/waist</button></span></span>
+              <button className="chip" disabled={busy} onClick={() => markDone(c)}>✓ Checkup done</button>
+            </div>
+          ))}
+          {done.map((c) => { const w = thisWeek[c.id]; return (
+            <div key={c.id} className="row" style={{ cursor: "default" }}>
+              <span className="grow"><b>{c.name}</b><span className="muted">✓ Checked{w.weight ? ` · ${w.weight} kg` : ""}{w.waist ? ` · ${w.waist} in` : ""}</span></span>
+              {action(w)}
+            </div>); })}
         </div>
         <div className="card">
-          <p className="lbl">Recent checkups</p>
-          {results.data.length === 0 && <p className="muted">None yet.</p>}
-          {results.data.slice(0, 20).map((w) => (
+          <p className="lbl">Earlier weeks</p>
+          {results.data.filter((w) => w.week_start !== monday).length === 0 && <p className="muted">None yet.</p>}
+          {results.data.filter((w) => w.week_start !== monday).slice(0, 20).map((w) => (
             <div key={w.id} className="row" style={{ cursor: "default" }}>
-              <span className="grow"><b>{w.customer_name}</b><span className="muted">Week of {fmtDate(w.week_start)} · {w.weight ? w.weight + " kg" : "—"} · {w.waist ? w.waist + " in" : "—"}</span></span>
-              {w.award_approved ? <span className="tag gold">{w.has_coupon ? "Coupon given" : "Award approved"}</span>
-                : canApprove ? <button className="chip" disabled={busy} onClick={() => approve(w)}>Approve award</button> : null}
+              <span className="grow"><b>{w.customer_name}</b><span className="muted">Week of {fmtDate(w.week_start)}{w.weight ? ` · ${w.weight} kg` : ""}{w.waist ? ` · ${w.waist} in` : ""}</span></span>
+              {action(w, true)}
             </div>
           ))}
         </div>
       </div>
       {form && (
         <Sheet title={`Checkup · ${form.name}`} onClose={() => setForm(null)}>
-          <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <form onSubmit={(e) => { e.preventDefault(); markDone({ id: form.id, name: form.name }, { weight: form.weight, waist: form.waist }); }} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <p className="muted" style={{ margin: 0 }}>Optional. Leave blank to just mark the checkup done.</p>
             <div className="btns"><Field label="Weight (kg)" id="ww" inputMode="decimal" value={form.weight} onChange={(e) => setForm({ ...form, weight: e.target.value })} /><Field label="Waist (in)" id="wa" inputMode="decimal" value={form.waist} onChange={(e) => setForm({ ...form, waist: e.target.value })} /></div>
-            <div className="btns"><button type="button" className="btn ghost" onClick={() => setForm(null)}>Cancel</button><button className="btn" disabled={busy}>Save checkup</button></div>
+            <div className="btns"><button type="button" className="btn ghost" onClick={() => setForm(null)}>Cancel</button><button className="btn" disabled={busy}>Mark checkup done</button></div>
           </form>
         </Sheet>
       )}

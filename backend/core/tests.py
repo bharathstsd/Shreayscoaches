@@ -570,3 +570,36 @@ class V5Tests(FlowBase):
         c2 = self.as_(self.owner)            # another device
         self.assertEqual(c1.get("/api/auth/me").status_code, 200)
         self.assertEqual(c2.get("/api/auth/me").status_code, 200)
+
+
+class ProgramFlowTests(FlowBase):
+    def test_cvc_starts_after_trial_and_candidates(self):
+        t = self.ow.post("/api/trials", {"customer": self.ravi}, format="json").data
+        self.finish_trial(t["id"])                      # trial ended yesterday
+        d = self.ow.get("/api/cvc?candidates=1").data
+        self.assertEqual([x["name"] for x in d["ready"]], ["Ravi"])
+        yesterday = timezone.localdate() - timedelta(days=1)
+        self.assertEqual(d["ready"][0]["earliest"], yesterday.isoformat())
+        r = self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": (yesterday - timedelta(days=1)).isoformat()}, format="json")
+        self.assertIn("only after the trial ended", r.data["error"])
+        self.assertEqual(self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": yesterday.isoformat()}, format="json").status_code, 201)
+        self.assertEqual(self.ow.get("/api/cvc?candidates=1").data["ready"], [])      # members drop off the list
+
+    def test_checkup_without_measurements_then_weekly_coupon(self):
+        t = self.ow.post("/api/trials", {"customer": self.ravi}, format="json").data
+        self.finish_trial(t["id"])
+        self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": timezone.localdate().isoformat()}, format="json")
+        w = self.ow.post("/api/weekly", {"customer": self.ravi}, format="json")
+        self.assertEqual(w.status_code, 201, w.data)
+        self.assertEqual(self.sp.post(f"/api/weekly/{w.data['id']}/approve").status_code, 403)
+        self.assertEqual(self.ow.post(f"/api/weekly/{w.data['id']}/approve").status_code, 200)
+        self.assertTrue(self.ow.post("/api/weekly", {"customer": self.ravi}, format="json").data["already"])
+        r = self.issue(self.ow, self.ravi, 3, "WEEKLY")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["weekly"], w.data["id"])
+
+    def test_trial_coupon_returns_trial_for_day1(self):
+        r = self.issue(self.ow, self.ravi, 1, "TRIAL")
+        self.assertTrue(r.data["trial"])
+        m = self.ow.patch(f"/api/trials/{r.data['trial']}", {"mark": 1}, format="json")
+        self.assertEqual(m.data["days"], [True, False, False])

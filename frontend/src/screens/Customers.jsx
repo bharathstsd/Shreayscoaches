@@ -174,6 +174,7 @@ export function Customer({ ctx, arg }) {
   const day = (n) => v && v.days.find((x) => x.day === n);
   const trialOpen = (c.purposes.find((p) => p.key === "TRIAL") || {}).locked === false;
   const cvcCoupon = c.purposes.find((p) => p.key !== "TRIAL" && !p.locked);
+  const canApprove = ctx.isAdmin || ctx.role === "OWNER";
 
   // the single next step for this customer
   let next = null;
@@ -181,11 +182,19 @@ export function Customer({ ctx, arg }) {
   else if (v && !v.expired && !v.paused && day(1) && !day(2)) next = v.can_d2
     ? { title: `Record Day 2 · ${v.complimentary ? "complimentary visit" : "coupon " + v.coupon}`, btn: "Record Day 2", fn: async () => { if (await post("redemptions", { visit: v.id, day: 2 }, "Day 2 recorded. Both visits done.")) reload(); } }
     : { title: `Day 2 opens ${fmtDate(v.d2_opens)}`, sub: "Day 2 must be on a later day than Day 1.", btn: null };
-  else if (!t && trialOpen) next = { title: "Start the 3-day trial", sub: "Give a 3-day trial coupon, or start the trial without one.", btn: "Issue trial coupon", fn: () => ctx.go("desk", "c" + c.id),
+  else if (!t && trialOpen) next = { title: "Start the 3-day trial", sub: "Give a 3-day trial coupon, or start the trial without one.", btn: "Issue trial coupon", fn: () => ctx.go("desk", `c${c.id}-TRIAL`),
     alt: ["Start without a coupon", async () => { if (await post("trials", { customer: c.id }, `3-day trial started for ${c.name}.`)) reload(); }] };
   else if (t && !t.days.every(Boolean)) next = { trial: true };
   else if (t && !c.cvc) next = { title: "Trial completed · convert to CVC", btn: "Convert to CVC today", fn: async () => { if (await post("cvc", { customer: c.id, start_date: today() }, `${c.name} is now a CVC member.`)) reload(); }, alt: ["Pick another start date", () => ctx.go("cvc", c.id)] };
-  else if (c.cvc) next = { title: cvcCoupon ? `Give a ${cvcCoupon.label} coupon` : "Record this week's check-up", btn: cvcCoupon ? "Issue coupon" : "Weekly results", fn: () => (cvcCoupon ? ctx.go("desk", "c" + c.id) : ctx.go("weekly")), alt: cvcCoupon ? ["Weekly results", () => ctx.go("weekly")] : null };
+  else if (c.cvc && cvcCoupon) next = { title: `Give a ${cvcCoupon.label} coupon`, btn: "Issue coupon", fn: () => ctx.go("desk", `c${c.id}-${cvcCoupon.key}`), alt: ["Weekly results", () => ctx.go("weekly")] };
+  else if (c.cvc) next = canApprove
+    ? { title: "Weekly check-up", sub: "Marks this week's check-up done and opens the desk to give a Weekly Results coupon.", btn: "Check-up done · issue weekly coupon", fn: async () => {
+        const w = await post("weekly", { customer: c.id }, `Check-up done for ${c.name}.`);
+        if (!w) return;
+        if (!w.already) { const ok = await run(() => api(`weekly/${w.id}/approve`, { method: "POST", club: ctx.club })); if (!ok) return reload(); }
+        ctx.go("desk", `c${c.id}-WEEKLY`);
+      }, alt: ["Only mark check-up done", async () => { if (await post("weekly", { customer: c.id }, `Check-up done for ${c.name}.`)) reload(); }] }
+    : { title: "Weekly check-up", btn: "Mark check-up done", fn: async () => { if (await post("weekly", { customer: c.id }, `Check-up done for ${c.name}. The Club Owner can now give the weekly coupon.`)) reload(); }, alt: ["Weekly results", () => ctx.go("weekly")] };
 
   const source = c.source === "COUPON" && v ? `Came with ${v.inviter}'s coupon ${v.coupon}` : c.source === "EXTERNAL" ? `Referred by ${c.referrer_name}${c.source_note ? " (" + c.source_note + ")" : ""}, not in the app` : c.source === "OTHER" ? `Other${c.source_note ? ": " + c.source_note : ""}` : "Walk-in";
   const events = [

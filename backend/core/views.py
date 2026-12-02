@@ -926,8 +926,30 @@ def trial_detail(request, pk):
     return Response(trial_json(t))
 
 
+def _trial_ended(t):
+    """The day the 3-day trial was completed (Day 3 attended)."""
+    at = t.completed_at or t.day3_at
+    return timezone.localtime(at).date() if at else None
+
+
 @api_view(["GET", "POST"])
 def cvc(request):
+    if request.method == "GET" and request.query_params.get("candidates"):
+        # people who finished the trial and aren't members yet, with the day their trial ended
+        club = read_club(request)
+        trials = Trial.objects.filter(customer__is_deleted=False, customer__cvc__isnull=True).select_related("customer")
+        if club:
+            trials = trials.filter(club=club)
+        ready, in_trial = [], 0
+        for t in trials:
+            if t.is_completed:
+                ended = _trial_ended(t)
+                ready.append({"customer": t.customer_id, "name": t.customer.name, "mobile": t.customer.mobile,
+                              "trial_ended": d(ended), "earliest": d(max(ended, timezone.localdate() - timedelta(days=7)))})
+            else:
+                in_trial += 1
+        ready.sort(key=lambda x: x["trial_ended"] or "", reverse=True)
+        return Response({"ready": ready, "in_trial": in_trial, "members": scoped(CvcMembership.objects.all(), request).count()})
     if request.method == "GET":
         qs = scoped(CvcMembership.objects.select_related("customer").order_by("-created_at"), request)
         return Response([{"id": m.id, "customer": m.customer_id, "customer_name": m.customer.name, "start_date": d(m.start_date),
@@ -948,6 +970,9 @@ def cvc(request):
         raise Rule("The start date can't be in the future.")
     if start < today - timedelta(days=7):
         raise Rule("The start date must be within the last 7 days.")
+    ended = _trial_ended(trial)
+    if ended and start < ended:
+        raise Rule(f"CVC can start only after the trial ended ({ended:%d %b %Y}). Choose that day or later.")
     m = CvcMembership.objects.create(customer=cust, club=club, trial=trial, start_date=start, created_by=request.user)
     audit(request, "create", "cvc", m)
     return Response({"id": m.id, "customer": cust.id, "start_date": d(start)}, status=201)
@@ -970,11 +995,13 @@ def weekly(request):
         raise Rule("That week is before this customer joined CVC.")
     weight = number(request.data.get("weight"), "Weight (kg)", 20, 300)
     waist = number(request.data.get("waist"), "Waist", 10, 250)
-    if weight is None and waist is None:
-        raise Rule("Enter the weight or the waist measurement.")
     existing = WeeklyResult.objects.filter(customer=cust, week_start=week).first()
     if existing and existing.award_approved:
+        if weight is None and waist is None:
+            return Response({"id": existing.id, "already": True})          # checkup already marked done
         raise Rule("This week's result is already approved for an award, so it can't be changed.")
+    if existing and weight is None and waist is None:                       # marking done again keeps old numbers
+        weight, waist = existing.weight, existing.waist
     w, _ = WeeklyResult.objects.update_or_create(customer=cust, week_start=week, defaults={
         "club": club, "weight": weight, "waist": waist, "notes": text(request.data, "notes", False), "updated_by": request.user,
         **({} if existing else {"created_by": request.user})})
@@ -990,8 +1017,6 @@ def weekly_approve(request, pk):
     require_change(request.user, w)
     if w.award_approved:
         raise Rule("This award is already approved.")
-    if w.weight is None and w.waist is None:
-        raise Rule("Record the measurements before approving an award.")
     w.award_approved, w.approved_by = True, request.user
     w.save()
     audit(request, "approve_award", "weekly_result", w)

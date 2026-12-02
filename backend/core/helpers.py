@@ -364,7 +364,8 @@ def issue_json(i):
             "customer": i.customer_id, "customer_name": i.customer.name, "customer_mobile": i.customer.mobile, "purpose": i.purpose,
             "purpose_label": i.get_purpose_display(), "coach_name": i.coach.name, "issued_at": d(i.created_at),
             "is_paused": i.is_paused, "visitor_name": v.visitor.name if v else None, "club": i.club_id,
-            "created_by": i.created_by_id, "expires_on": d(i.expires_on), "status": issue_status(i, v)}
+            "created_by": i.created_by_id, "expires_on": d(i.expires_on), "status": issue_status(i, v), "trial": i.trial_id,
+            "weekly": i.weekly_id, "cvc": i.cvc_id}
 
 
 def visit_json(v):
