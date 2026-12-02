@@ -86,7 +86,7 @@ REST_FRAMEWORK = {
 }
 
 # How long a login lasts and how long a temporary password works
-TOKEN_TTL_HOURS = int(env("TOKEN_TTL_HOURS", "720"))        # 30 days
+TOKEN_TTL_HOURS = int(env("TOKEN_TTL_HOURS", "0"))          # 0 = stay logged in until Log out (or a password change)
 TEMP_PASSWORD_TTL_HOURS = int(env("TEMP_PASSWORD_TTL_HOURS", "24"))
 
 if not DEBUG:

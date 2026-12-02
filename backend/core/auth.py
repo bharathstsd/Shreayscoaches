@@ -12,7 +12,8 @@ class ExpiringTokenAuthentication(TokenAuthentication):
 
     def authenticate_credentials(self, key):
         user, token = super().authenticate_credentials(key)
-        if token.created < timezone.now() - timedelta(hours=settings.TOKEN_TTL_HOURS):
+        ttl = settings.TOKEN_TTL_HOURS
+        if ttl and token.created < timezone.now() - timedelta(hours=ttl):
             token.delete()
             raise exceptions.AuthenticationFailed("Your session has expired. Please log in again.")
         if not user.is_admin and user.club and not user.club.is_active:

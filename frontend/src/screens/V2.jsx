@@ -195,7 +195,7 @@ export function AdminOverview({ ctx }) {
               </tbody></table></div>
             )}
           </section>
-          <section className="panel"><h2 className="sec">Network funnel</h2><Funnel rows={data.funnel} /><p className="muted">Each percentage compares a step with the one above it.</p></section>
+          <section className="panel"><h2 className="sec">Coupons issued this period</h2><Funnel rows={data.funnel} /><p className="hint">Follows only the coupons issued in this period, through to their friends joining CVC, so every step is a share of the one above it.</p></section>
         </div>
         <div className="g3">
           <section className="panel"><p className="eyebrow">Coupon inventory</p>
@@ -240,7 +240,7 @@ export function ClubHome({ ctx }) {
       {!data ? <Loading /> : <>
         <div className="g2">
           <TodayPanel ctx={ctx} t={data.today} />
-          <section className="panel"><h2 className="sec">This period</h2><Funnel rows={data.funnel} /></section>
+          <section className="panel"><h2 className="sec">Coupons issued this period</h2><Funnel rows={data.funnel} /><p className="hint">Follows the coupons issued in this period: how many friends came, finished both visits, started a trial and joined CVC. Each % compares a step with the one above.</p></section>
         </div>
         <Kpis data={data} />
         <div className="g3">
@@ -261,23 +261,23 @@ export function ClubHome({ ctx }) {
 }
 
 function Setup({ ctx, steps }) {
-  const done = steps.filter((s) => s.done).length;
-  const act = { coach: ["Add coach", () => ctx.go("coaches")], stock: ctx.isAdmin ? ["Allocate", () => { ctx.switchWs("admin"); setTimeout(() => ctx.go("allocate", ctx.club), 0); }] : null,
-    owner: ctx.isAdmin ? ["Open club", () => { ctx.switchWs("admin"); setTimeout(() => ctx.go("club", ctx.club), 0); }] : null };
+  const key = "setup.hide." + ctx.club;
+  const [hidden, setHidden] = useState(() => lsGet(key, "") === "1");
+  const todo = steps.filter((s) => !s.done);
+  if (!todo.length || hidden) return null;
+  const toAdmin = (page) => () => { ctx.switchWs("admin"); setTimeout(() => ctx.go(page, ctx.club), 0); };
+  const act = {
+    owner: ctx.isAdmin && ["Add owner", toAdmin("club")],
+    login: ctx.isAdmin && ["Open club", toAdmin("club")],
+    coach: ["Add coach", () => ctx.go("coaches")],
+    stock: ctx.isAdmin && ["Allocate", toAdmin("allocate")],
+  };
   return (
-    <section className="panel">
-      <div className="head"><h2 className="sec">Set up {ctx.clubName}</h2><span className="muted">{done} of {steps.length} done</span></div>
-      <div className="progress"><i style={{ width: (done / steps.length * 100) + "%" }} /></div>
-      <div>
-        {steps.map((s) => (
-          <div key={s.key} className={"ck" + (s.done ? " done" : "")}>
-            <span className="c">{s.done && <Icon name="check" size={14} color="#fff" width={2.4} />}</span>
-            <span className="t"><b>{s.label}</b><i>{s.hint}</i></span>
-            {!s.done && act[s.key] && <button className="btn ghost sm" onClick={act[s.key][1]}>{act[s.key][0]}</button>}
-          </div>
-        ))}
-      </div>
-    </section>
+    <div className="setup-strip" role="status">
+      <span className="lead"><Icon name="alert" size={16} />To finish setting up</span>
+      {todo.map((s) => <span key={s.key} className="item">{s.todo}{act[s.key] && <button className="linkbtn" onClick={act[s.key][1]}>{act[s.key][0]}</button>}</span>)}
+      <button className="x" aria-label="Hide" title="Hide" onClick={() => { lsSet(key, "1"); setHidden(true); }}>✕</button>
+    </div>
   );
 }
 
@@ -364,6 +364,7 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset }) {
   const [run, busy] = useAction();
   const [voiding, setVoiding] = useState(null);
   const [pausing, setPausing] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [reason, setReason] = useState("");
   const canFix = ctx.isAdmin || ctx.role === "OWNER";
   const body = (x) => ({ club: ctx.club, ...x });
@@ -378,6 +379,8 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset }) {
     </>);
   }
   if (d.state === "stock") return <IssueFlow ctx={ctx} d={d} reset={reset} preset={preset} />;
+  if (moving) return <IssueFlow ctx={ctx} d={d} reassign={{ issue: d.issue, holder: d.holder, purpose: d.purpose }} reset={() => { setMoving(false); refresh("Coupon moved."); }} onCancel={() => setMoving(false)} />;
+  const giveOther = canFix && d.can_undo && ["waiting", "paused", "expired"].includes(d.state) ? <button className="linkbtn" onClick={() => setMoving(true)}>Give to another customer</button> : null;
 
   const head = (pill, tone, title, sub) => (
     <div className="coupon"><Ticket d={d} /><div><span className={"pill " + tone} style={{ alignSelf: "flex-start" }}>{pill}</span><span className="big">{title}</span><span className="muted">{sub}</span></div></div>
@@ -390,7 +393,7 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset }) {
       {head("Waiting for a friend", "gold", `Given to ${d.holder} on ${dshort(d.issued_at)}`, `${d.purpose} · coach ${d.coach} · ${valid}`)}
       <Steps done={1} now={1} />
       <VisitForm ctx={ctx} d={d} onDone={(v) => refresh(`Welcome, ${v.visitor_name}! Day 1 recorded.`)} />
-      {canFix && <div className="subtle"><button className="linkbtn" onClick={() => setPausing(true)}>Report lost (pause)</button>{d.can_undo && <button className="linkbtn" onClick={async () => { const r = await run(() => api(`issues/${d.issue}`, { method: "DELETE", club: ctx.club }), (x) => x.message); if (r) reset(); }}>Undo issue (back to stock)</button>}</div>}
+      {canFix && <div className="subtle">{giveOther}<button className="linkbtn" onClick={() => setPausing(true)}>Report lost (pause)</button>{d.can_undo && <button className="linkbtn" onClick={async () => { const r = await run(() => api(`issues/${d.issue}`, { method: "DELETE", club: ctx.club }), (x) => x.message); if (r) reset(); }}>Undo issue (back to stock)</button>}</div>}
     </>);
   } else if (d.state === "registered") {
     main = (<>
@@ -423,11 +426,13 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset }) {
     main = (<>
       {head("Expired", "bad", `Given to ${d.holder} on ${dshort(d.issued_at)}. Expired on ${fmtDate(d.expires_on)}.`, `${d.batch} coupons are valid for ${d.valid_days} days after they're issued. An expired coupon can't be used for a visit.`)}
       {d.visitor && <p className="muted">Friend: {d.visitor}.</p>}
+      {giveOther && <div className="subtle">{giveOther}<span className="muted">· starts a fresh {d.valid_days}-day validity</span></div>}
     </>);
   } else if (d.state === "paused") {
     main = (<>
       {head("Paused", "grey", `Given to ${d.holder} on ${dshort(d.issued_at)}`, `${d.pause_reason || "Reported lost"} · ${valid}`)}
       {canFix && <button className="btn ghost" disabled={busy} onClick={async () => { if (await call(`issues/${d.issue}`, {}, "Coupon active again.")) refresh(); }}>Resume this coupon</button>}
+      {giveOther && <div className="subtle">{giveOther}</div>}
     </>);
   }
   return (
@@ -491,7 +496,11 @@ function VisitForm({ ctx, d, onDone }) {
   );
 }
 
-function IssueFlow({ ctx, d, reset, preset }) {
+const PURPOSE_KEY = { "3 Days Trial": "TRIAL", "CVC Membership": "CVC", "Weekly Results": "WEEKLY" };
+const plusDays = (n) => { const x = new Date(); x.setDate(x.getDate() + Number(n || 0)); return x.toISOString().slice(0, 10); };
+
+// reassign = { issue, holder, purpose } → give an already-issued (unused) coupon to someone else instead of issuing from stock
+export function IssueFlow({ ctx, d, reset, preset, reassign, onCancel }) {
   const toast = useToast();
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 250);
@@ -499,13 +508,17 @@ function IssueFlow({ ctx, d, reset, preset }) {
   const [cust, setCust] = useState(null);       // full customer record
   const [nc, setNc] = useState(null);           // {name, mobile} for a new customer
   const [coach, setCoach] = useState("");
-  const [purpose, setPurpose] = useState("TRIAL");
+  const [purpose, setPurpose] = useState(reassign ? PURPOSE_KEY[reassign.purpose] || "TRIAL" : "TRIAL");
   const [done, setDone] = useState(null);
   const coaches = useLoad("coaches", { club: ctx.club });
   const [run, busy] = useAction();
   async function pickCustomer(id) {
     const c = await run(() => api(`customers/${id}`, { club: ctx.club }));
-    if (c) { setCust(c); setNc(null); const first = c.purposes.find((p) => !p.locked); setPurpose(first ? first.key : ""); }
+    if (c) {
+      setCust(c); setNc(null);
+      const keep = reassign && c.purposes.find((p) => p.key === PURPOSE_KEY[reassign.purpose] && !p.locked);
+      const first = keep || c.purposes.find((p) => !p.locked); setPurpose(first ? first.key : "");
+    }
   }
   useEffect(() => { if (preset) pickCustomer(preset); /* eslint-disable-next-line */ }, [preset]);
   const headId = ((coaches.data || []).find((c) => c.is_head && c.is_active) || {}).id;
@@ -518,8 +531,16 @@ function IssueFlow({ ctx, d, reset, preset }) {
   const ready = (cust || (nc && nc.name.trim() && nc.mobile.trim())) && coachId && purpose;
   async function issue() {
     const payload = { club: ctx.club, unit: d.unit, purpose, coach: coachId, ...(cust ? { customer: cust.id } : { new_customer: { name: nc.name.trim(), mobile: nc.mobile.trim() } }) };
-    const r = await run(() => api("issues", { method: "POST", club: ctx.club, body: payload }));
+    const r = reassign
+      ? await run(() => api(`issues/${reassign.issue}/reassign`, { method: "POST", club: ctx.club, body: payload }), (x) => x.message)
+      : await run(() => api("issues", { method: "POST", club: ctx.club, body: payload }));
     if (r) setDone(r);
+  }
+  if (done && reassign) {
+    return (<>
+      <div className="coupon"><Ticket d={d} /><div><span className="pill good" style={{ alignSelf: "flex-start" }}>Moved</span><span className="big">Now with {done.customer_name} · {done.purpose_label}</span><span className="muted">Was with {reassign.holder} · valid until <b>{fmtDate(done.expires_on)}</b></span></div></div>
+      <div className="rowflex"><button className="btn" onClick={reset}>Done</button></div>
+    </>);
   }
   if (done) {
     const text = `Hello! ${done.customer_name} has shared a Shreyas Wellness World coupon (${done.coupon}) with you. Bring it to ${ctx.clubName} for two free wellness visits (Day 1 and Day 2). Valid until ${fmtDate(done.expires_on)}.`;
@@ -534,8 +555,10 @@ function IssueFlow({ ctx, d, reset, preset }) {
     </>);
   }
   return (<>
-    <div className="coupon"><Ticket d={d} /><div><span className="pill gold" style={{ alignSelf: "flex-start" }}>In your stock</span><span className="big">Issue this coupon</span><span className="muted">{d.batch} · valid {d.valid_days} days from today, until {fmtDate(d.expires_if_issued_today)}</span></div></div>
-    <Steps done={0} now={0} />
+    {reassign
+      ? <div className="coupon"><Ticket d={d} /><div><span className="pill gold" style={{ alignSelf: "flex-start" }}>Now with {reassign.holder}</span><span className="big">Give this coupon to another customer</span><span className="muted">No friend has used it yet. Validity restarts today: {d.valid_days} days, until {fmtDate(plusDays(d.valid_days))}</span></div></div>
+      : <><div className="coupon"><Ticket d={d} /><div><span className="pill gold" style={{ alignSelf: "flex-start" }}>In your stock</span><span className="big">Issue this coupon</span><span className="muted">{d.batch} · valid {d.valid_days} days from today, until {fmtDate(d.expires_if_issued_today)}</span></div></div>
+        <Steps done={0} now={0} /></>}
     <div className="g2" style={{ gap: 14 }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <span className="lbl">Customer</span>
@@ -571,12 +594,15 @@ function IssueFlow({ ctx, d, reset, preset }) {
         ))}</div>
       </div>
     </div>
-    <button className="btn" disabled={!ready || busy} onClick={issue}>Issue coupon {d.label}</button>
+    <div className="rowflex">
+      {onCancel && <button className="btn ghost" onClick={onCancel}>Cancel</button>}
+      <button className="btn" style={onCancel ? { flex: 1 } : null} disabled={!ready || busy} onClick={issue}>{reassign ? `Give ${d.label} to ${cust ? cust.name : nc && nc.name.trim() ? nc.name.trim() : "them"}` : `Issue coupon ${d.label}`}</button>
+    </div>
   </>);
 }
 
 // ------------------------------------------------------------------ filtered lists
-function Applied({ items, clear }) {
+export function Applied({ items, clear }) {
   const on = items.filter((x) => x[2]);
   if (!on.length) return null;
   return (
@@ -591,44 +617,85 @@ function qs(obj) {
   return Object.entries(obj).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
 }
 
+function lsGet(k, dflt) { try { return localStorage.getItem(k) || dflt; } catch { return dflt; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch { /* storage off */ } }
+
+export function Pager({ data, page, setPage, size, setSize, sizes = [10, 25, 50, 100] }) {
+  if (!data || !data.total) return null;
+  const from = (data.page - 1) * data.size + 1, to = Math.min(data.total, data.page * data.size);
+  return (
+    <div className="pager">
+      <span className="muted">{from}–{to} of {data.total}</span>
+      <span className="pg-btns">
+        <button className="btn ghost sm" disabled={data.page <= 1} onClick={() => setPage(1)} aria-label="First page">«</button>
+        <button className="btn ghost sm" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>‹ Prev</button>
+        <span className="pg-of">Page {data.page} of {data.pages}</span>
+        <button className="btn ghost sm" disabled={data.page >= data.pages} onClick={() => setPage(data.page + 1)}>Next ›</button>
+        <button className="btn ghost sm" disabled={data.page >= data.pages} onClick={() => setPage(data.pages)} aria-label="Last page">»</button>
+      </span>
+      {setSize && <select className="sel sm" aria-label="Rows per page" value={size} onChange={(e) => setSize(e.target.value)}>{sizes.map((n) => <option key={n} value={n}>{n} per page</option>)}</select>}
+    </div>
+  );
+}
+
+export function SortTh({ label, k, sort, setSort, r, desc }) {
+  // k = key for the first click; desc = the opposite key
+  const on = sort === k || sort === desc;
+  const next = sort === k && desc ? desc : k;
+  return <th className={(r ? "r " : "") + "sortable" + (on ? " on" : "")} aria-sort={on ? (sort === k ? "ascending" : "descending") : "none"}>
+    <button onClick={() => setSort(next)}>{label}<span className="arr">{on ? (sort === k ? "▲" : "▼") : "↕"}</span></button></th>;
+}
+
+const SOURCE_LABEL = { WALKIN: "Walk-in", COUPON: "Invitation coupon", EXTERNAL: "Referred from outside", OTHER: "Other" };
+
 export function CustomersList({ ctx }) {
-  const [f, setF] = useState({ q: "", stage: "", coach: "", joined: "", sort: "", source: "" });
+  const blank = { q: "", stage: "", coach: "", joined: "", source: "" };
+  const [f, setF] = useState(blank);
+  const [sort, setSort] = useState("joined");
   const [page, setPage] = useState(1);
-  const [rows, setRows] = useState([]);
+  const [size, setSizeS] = useState(() => lsGet("cust.size", "25"));
+  const setSize = (v) => { setSizeS(v); lsSet("cust.size", v); setPage(1); };
   const dq = useDebounced(f.q.trim());
   const coaches = useLoad("coaches", { club: ctx.club });
   const [adding, setAdding] = useState(false);
-  const { data, error } = useLoad(`list/customers?${qs({ ...f, q: dq, page })}`, { club: ctx.club });
-  useEffect(() => { setPage(1); }, [dq, f.stage, f.coach, f.joined, f.sort, f.source]);
-  useEffect(() => { if (data) setRows((r) => (data.page === 1 ? data.results : [...r, ...data.results])); }, [data]);
+  const { data, error } = useLoad(`list/customers?${qs({ ...f, q: dq, sort, page, size })}`, { club: ctx.club });
+  const top = useRef(null);
+  useEffect(() => { setPage(1); }, [dq, f.stage, f.coach, f.joined, f.source, sort]);
+  const go = (n) => { setPage(n); top.current && top.current.scrollIntoView({ block: "start", behavior: "smooth" }); };
+  const rows = data ? data.results : [];
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
-  const clear = (k) => setF(k === "*" ? { q: "", stage: "", coach: "", joined: "", sort: f.sort, source: "" } : { ...f, [k]: "" });
+  const clear = (k) => setF(k === "*" ? blank : { ...f, [k]: "" });
   const coachName = (id) => ((coaches.data || []).find((c) => String(c.id) === String(id)) || {}).name || (id === "none" ? "No coach" : "");
   const JOINED = { week: "This week", month: "This month", "3m": "Last 3 months" };
+  const STAGES = [["", "All"], ["Action", "Needs action today"], ["New", "New"], ["Visitor", "Visitor"], ["In trial", "In trial"], ["Trial done", "Trial done"], ["CVC member", "CVC member"]];
+  const filtered = dq || f.stage || f.coach || f.joined || f.source;
+  const Next = ({ c }) => c.next ? <span className={c.urgent ? "nxt on" : "nxt"}>{c.urgent && <i className="ndot" />}{c.next}</span> : <span className="muted">—</span>;
   return (
     <>
-      <div className="head"><div><p className="eyebrow">{ctx.clubName}</p><h1 className="pg">Customers</h1></div><button className="btn" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New customer</button></div>
+      <div className="head" ref={top}><div><p className="eyebrow">{ctx.clubName}</p><h1 className="pg">Customers</h1></div><button className="btn" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New customer</button></div>
       <section className="fbar">
         <div className="top2">
           <label className="sinp" htmlFor="fq"><Icon name="search" size={18} /><input id="fq" placeholder="Search name or mobile" value={f.q} onChange={(e) => set("q", e.target.value)} autoComplete="off" /></label>
           <select className="sel" aria-label="Coach" value={f.coach} onChange={(e) => set("coach", e.target.value)}><option value="">All coaches</option>{(coaches.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_active ? "" : " (inactive)"}</option>)}<option value="none">No coach</option></select>
-          <select className="sel" aria-label="How they came" value={f.source} onChange={(e) => set("source", e.target.value)}><option value="">Any source</option><option value="WALKIN">Walk-in</option><option value="COUPON">Invitation coupon</option><option value="EXTERNAL">Referred from outside</option><option value="OTHER">Other</option></select>
+          <select className="sel" aria-label="How they came" value={f.source} onChange={(e) => set("source", e.target.value)}><option value="">Any source</option>{Object.entries(SOURCE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}{data && data.counts.sources ? ` (${data.counts.sources[k] || 0})` : ""}</option>)}</select>
           <select className="sel" aria-label="Joined" value={f.joined} onChange={(e) => set("joined", e.target.value)}><option value="">Joined any time</option>{Object.entries(JOINED).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          <select className="sel" aria-label="Sort" value={f.sort} onChange={(e) => set("sort", e.target.value)}><option value="">Newest first</option><option value="name">Name A–Z</option><option value="invited">Most friends invited</option></select>
+          <select className="sel" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}><option value="joined">Newest first</option><option value="-joined">Oldest first</option><option value="name">Name A–Z</option><option value="-name">Name Z–A</option><option value="invited">Most friends invited</option></select>
         </div>
         <div className="fchips" role="group" aria-label="Stage">
-          {["", "New", "Visitor", "In trial", "Trial done", "CVC member"].map((s) => <button key={s || "all"} className={"chip" + (f.stage === s ? " on" : "")} onClick={() => set("stage", s)}>{s || "All"}{data && <span className="n">{data.counts[s || "All"]}</span>}</button>)}
+          {STAGES.map(([s, l]) => <button key={s || "all"} className={"chip" + (f.stage === s ? " on" : "") + (s === "Action" ? " act" : "")} onClick={() => set("stage", s)}>{l}{data && <span className="n">{data.counts[s || "All"]}</span>}</button>)}
         </div>
-        <Applied items={[["q", "Search", dq], ["stage", "Stage", f.stage], ["coach", "Coach", f.coach && coachName(f.coach)], ["joined", "Joined", JOINED[f.joined]], ["source", "Came", { WALKIN: "Walk-in", COUPON: "Invitation coupon", EXTERNAL: "Referred from outside", OTHER: "Other" }[f.source]]]} clear={clear} />
+        <Applied items={[["q", "Search", dq], ["stage", "Stage", f.stage === "Action" ? "Needs action today" : f.stage], ["coach", "Coach", f.coach && coachName(f.coach)], ["joined", "Joined", JOINED[f.joined]], ["source", "Came", SOURCE_LABEL[f.source]]]} clear={clear} />
       </section>
       <section className="panel">
-        {error ? <p className="err">{error}</p> : !data ? <Loading /> : rows.length === 0 ? <div className="empty"><b>No customers match</b>{(dq || f.stage || f.coach || f.joined) && <><br /><button className="linkbtn" onClick={() => clear("*")}>Clear filters</button></>}</div> : <>
-          <span className="muted">{data.total} customer{data.total === 1 ? "" : "s"}</span>
-          <div className="tw tblonly"><table><thead><tr><th>Name</th><th>Mobile</th><th>Stage</th><th>Coach</th><th className="r">Friends invited</th><th className="r">Joined</th></tr></thead><tbody>
-            {rows.map((c) => <tr key={c.id} className="click" onClick={() => ctx.go("customer", c.id)}><td><b style={{ fontWeight: 500 }}><Hl text={c.name} q={dq} /></b></td><td className="num"><Hl text={mob(c.mobile)} q={dq} /></td><td><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span></td><td>{c.coach || <span className="muted">—</span>}</td><td className="r num">{c.invited || "—"}</td><td className="r muted">{dshort(c.joined)}</td></tr>)}
+        {error ? <p className="err">{error}</p> : !data ? <Loading /> : rows.length === 0 ? <div className="empty"><b>{f.stage === "Action" ? "Nothing needs doing today" : "No customers match"}</b>{filtered && <><br /><button className="linkbtn" onClick={() => clear("*")}>Clear filters</button></>}</div> : <>
+          <div className="tw tblonly"><table><thead><tr>
+            <SortTh label="Name" k="name" desc="-name" sort={sort} setSort={setSort} /><th>Mobile</th><th>Stage</th><th>Next step</th><th>Coach</th>
+            <SortTh label="Friends" k="invited" sort={sort} setSort={setSort} r /><SortTh label="Joined" k="joined" desc="-joined" sort={sort} setSort={setSort} r />
+          </tr></thead><tbody>
+            {rows.map((c) => <tr key={c.id} className="click" onClick={() => ctx.go("customer", c.id)}><td><b style={{ fontWeight: 500 }}><Hl text={c.name} q={dq} /></b>{c.club && <div className="muted" style={{ fontSize: 12 }}>{c.club}</div>}</td><td className="num"><Hl text={mob(c.mobile)} q={dq} /></td><td><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span></td><td><Next c={c} /></td><td>{c.coach || <span className="muted">—</span>}</td><td className="r num">{c.invited || "—"}</td><td className="r muted">{dshort(c.joined)}</td></tr>)}
           </tbody></table></div>
-          <div className="cards">{rows.map((c) => <button key={c.id} className="pc" onClick={() => ctx.go("customer", c.id)}><span className="t"><b><Hl text={c.name} q={dq} /></b><i><Hl text={mob(c.mobile)} q={dq} />{c.coach ? " · " + c.coach : ""}</i></span><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span></button>)}</div>
-          {data.page < data.pages && <button className="btn ghost sm" style={{ alignSelf: "center" }} onClick={() => setPage(data.page + 1)}>Show more</button>}
+          <div className="cards">{rows.map((c) => <button key={c.id} className="pc" onClick={() => ctx.go("customer", c.id)}><span className="t"><b><Hl text={c.name} q={dq} /></b><i><Hl text={mob(c.mobile)} q={dq} />{c.coach ? " · " + c.coach : ""}</i>{c.next && <Next c={c} />}</span><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span></button>)}</div>
+          <Pager data={data} page={page} setPage={go} size={size} setSize={setSize} />
         </>}
       </section>
       {adding && <NewCustomer ctx={ctx} onClose={() => setAdding(false)} />}

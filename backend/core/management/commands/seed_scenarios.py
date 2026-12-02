@@ -7,12 +7,13 @@ Your real customers and your real coupon stock are not touched, and everything c
   python manage.py seed_scenarios --remove              delete all test records again
 
 Test customers are named "Test · ...", carry the note #testdata, and use coupons from a separate
-TEST-01 batch (numbers 80001 and up)."""
+TEST-01 batch numbered far above every real batch (900000+), so a test number never matches a real coupon."""
 import random
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from core.helpers import sync_head_coach
@@ -58,11 +59,14 @@ class Command(BaseCommand):
             admin = User.objects.filter(role="ADMIN", is_active=True).order_by("id").first()
             batch = PrintBatch.objects.filter(code=BATCH).first()
             last = CouponUnit.objects.filter(batch=batch).order_by("-number").values_list("number", flat=True).first() if batch else None
-            end = (last or FIRST_NUMBER - 1) + PER_CLUB * len(clubs)
+            if not batch:          # start above every real coupon number, so a test number never matches a real one
+                real_max = PrintBatch.objects.exclude(code=BATCH).order_by("-end_number").values_list("end_number", flat=True).first() or 0
+                last = max(FIRST_NUMBER, (real_max // 1000 + 1) * 1000 + 900000) - 1
+            end = last + PER_CLUB * len(clubs)
             if batch:
                 PrintBatch.objects.filter(pk=batch.pk).update(end_number=end)
             else:
-                batch = PrintBatch.objects.create(code=BATCH, name="TEST coupons (remove with seed_scenarios --remove)", start_number=FIRST_NUMBER,
+                batch = PrintBatch.objects.create(code=BATCH, name="TEST coupons (remove with seed_scenarios --remove)", start_number=last + 1,
                                                   end_number=end, valid_days=30, color="#9B3530", created_by=admin)
             for c in clubs:
                 self.club(c, batch, admin)
@@ -96,7 +100,7 @@ class Command(BaseCommand):
             coach = Coach.objects.create(club=club, name="Test · Coach", mobile=self.mobile(), herbalife_id=f"TESTCOACH{club.id}", created_by=admin)
         actor = coach.user or admin
         # this club's slice of the TEST batch
-        start = max(FIRST_NUMBER, (CouponUnit.objects.filter(batch=batch).order_by("-number").values_list("number", flat=True).first() or FIRST_NUMBER - 1) + 1)
+        start = (CouponUnit.objects.filter(batch=batch).order_by("-number").values_list("number", flat=True).first() or batch.start_number - 1) + 1
         end = start + PER_CLUB - 1
         CouponUnit.objects.bulk_create([CouponUnit(batch=batch, number=n, status="ALLOCATED", club=club) for n in range(start, end + 1)])
         alloc = Allocation.objects.create(batch=batch, club=club, start_number=start, end_number=end, created_by=admin)
@@ -197,15 +201,18 @@ class Command(BaseCommand):
             self.stdout.write("No test data found.")
             return
         with transaction.atomic():
-            visits = ReferralVisit.objects.filter(visitor_id__in=ids) | ReferralVisit.objects.filter(issue__customer_id__in=ids)
+            issues = CouponIssue.objects.filter(Q(customer_id__in=ids) | Q(trial__customer_id__in=ids) | Q(cvc__customer_id__in=ids)
+                                                | Q(weekly__customer_id__in=ids) | (Q(unit__batch=batch) if batch else Q(pk__in=[])))
+            visits = ReferralVisit.objects.filter(Q(visitor_id__in=ids) | Q(issue__in=issues))
             Redemption.objects.filter(visit__in=visits).delete()
             visits.delete()
+            # a real coupon that was given to a test customer goes back to its club's stock
+            real_units = list(issues.exclude(unit__batch=batch).values_list("unit_id", flat=True)) if batch else list(issues.values_list("unit_id", flat=True))
+            issues.delete()
+            CouponUnit.objects.filter(pk__in=real_units).update(status="ALLOCATED")
             WeeklyResult.objects.filter(customer_id__in=ids).delete()
             CvcMembership.objects.filter(customer_id__in=ids).delete()
             Trial.objects.filter(customer_id__in=ids).delete()
-            CouponIssue.objects.filter(customer_id__in=ids).delete()
-            if batch:
-                CouponIssue.objects.filter(unit__batch=batch).delete()
             AuditLog.objects.filter(entity="customer", entity_id__in=[str(i) for i in ids]).delete()
             custs.delete()
             Coach.objects.filter(name="Test · Coach", herbalife_id__startswith="TESTCOACH").delete()

@@ -183,6 +183,55 @@ def _period_start(key):
     return {"week": today - timedelta(days=6), "month": today.replace(day=1), "3m": today - timedelta(days=90)}.get(key)
 
 
+def _action_map(base):
+    """Customers (within `base`) with something to do, and the next step for each.
+    Returns {customer_id: (label, urgent)}; urgent = needs doing today."""
+    today = timezone.localdate()
+    monday = today - timedelta(days=today.weekday())
+    ids = base.values("pk")
+    out = {}
+    # CVC members without this week's check-up
+    members = set(CvcMembership.objects.filter(customer_id__in=ids).values_list("customer_id", flat=True))
+    done_week = set(WeeklyResult.objects.filter(customer_id__in=members, week_start=monday).values_list("customer_id", flat=True))
+    for cid in members - done_week:
+        out[cid] = ("Weekly check-up", True)
+    # Trials
+    for t in Trial.objects.filter(customer_id__in=ids).exclude(customer_id__in=members).select_related("customer"):
+        if t.completed_at or (t.day1 and t.day2 and t.day3):
+            out[t.customer_id] = ("Convert to CVC", True)
+            continue
+        st = _tstate(t)
+        if st["tone"] == "bad":
+            out[t.customer_id] = ("Follow up · missed trial", True)
+        elif st["can_mark"]:
+            out[t.customer_id] = (f"Mark Day {st['next_day']}", True)
+        elif st["next_day"]:
+            out[t.customer_id] = (f"Day {st['next_day']} tomorrow", False)
+    trial_ids = set(Trial.objects.filter(customer_id__in=ids).values_list("customer_id", flat=True))
+    # Friends' coupon visits (only when no trial yet)
+    visits = (ReferralVisit.objects.filter(visitor_id__in=ids).exclude(visitor_id__in=trial_ids | members)
+              .select_related("issue").prefetch_related("redemptions"))
+    for v in visits:
+        usable = not v.issue_id or (not v.issue.is_paused and not v.issue.is_expired)
+        days = {r.day: r for r in v.redemptions.all() if not r.is_void}
+        if 2 in days:
+            out[v.visitor_id] = ("Start trial", False)
+        elif 1 in days:
+            if not usable:
+                out[v.visitor_id] = ("Start trial", False)
+            elif timezone.localtime(days[1].created_at).date() < today:
+                out[v.visitor_id] = ("Record Day 2", True)
+            else:
+                out[v.visitor_id] = ("Day 2 tomorrow", False)
+        elif usable:
+            out[v.visitor_id] = ("Record Day 1", True)
+    return out
+
+
+CUST_SORTS = {"name": ["name", "id"], "-name": ["-name", "-id"], "joined": ["-created_at", "-id"], "-joined": ["created_at", "id"],
+              "invited": ["-invited", "name"]}
+
+
 @api_view(["GET"])
 def customer_list(request):
     club = read_club(request)
@@ -198,24 +247,124 @@ def customer_list(request):
     start = _period_start(p.get("joined"))
     if start:
         qs = qs.filter(created_at__date__gte=start)
-    counts = {"All": qs.count()}
-    for s in ("New", "Visitor", "In trial", "Trial done", "CVC member"):
-        counts[s] = qs.filter(_stage_q(s)).count()
-    if p.get("stage") and _stage_q(p["stage"]) is not None:
-        qs = qs.filter(_stage_q(p["stage"]))
     sources = dict(qs.values_list("source").annotate(n=Count("id")).values_list("source", "n"))
-    counts["sources"] = sources
     if p.get("source"):
         qs = qs.filter(source=p["source"])
+    actions = _action_map(qs)
+    urgent = [cid for cid, (_, u) in actions.items() if u]
+    counts = {"All": qs.count(), "Action": len(urgent), "sources": sources}
+    for s in ("New", "Visitor", "In trial", "Trial done", "CVC member"):
+        counts[s] = qs.filter(_stage_q(s)).count()
+    stage = p.get("stage")
+    if stage == "Action":
+        qs = qs.filter(pk__in=urgent)
+    elif stage and _stage_q(stage) is not None:
+        qs = qs.filter(_stage_q(stage))
     qs = qs.annotate(invited=Count("issues__visit", distinct=True))
-    order = {"name": ["name"], "invited": ["-invited", "name"]}.get(p.get("sort"), ["-created_at"])
+    order = CUST_SORTS.get(p.get("sort"), CUST_SORTS["joined"])
     total = qs.count()
-    page = max(1, int(p.get("page") or 1))
-    size = 50
-    rows = [_cust_row(c, admin) for c in qs.order_by(*order)[(page - 1) * size: page * size]]
-    for r, c in zip(rows, qs.order_by(*order)[(page - 1) * size: page * size]):
+    try:
+        size = int(p.get("size") or 25)
+    except ValueError:
+        size = 25
+    size = size if size in (10, 25, 50, 100) else 25
+    pages = max(1, -(-total // size))
+    try:
+        page = min(max(1, int(p.get("page") or 1)), pages)
+    except ValueError:
+        page = 1
+    rows = []
+    for c in qs.order_by(*order)[(page - 1) * size: page * size]:
+        r = _cust_row(c, admin)
         r["source"], r["source_label"] = c.source, c.get_source_display()
-    return Response({"total": total, "counts": counts, "page": page, "pages": max(1, -(-total // size)), "results": rows})
+        label, urgent_now = actions.get(c.id) or (("Start trial", False) if r["stage"] in ("New", "Visitor") else (None, False))
+        r["next"], r["urgent"] = label, urgent_now
+        rows.append(r)
+    return Response({"total": total, "counts": counts, "page": page, "pages": pages, "size": size, "results": rows})
+
+
+COUPON_STATUS = [("free", "Not allotted"), ("stock", "In club stock"), ("waiting", "Waiting for friend"), ("used", "Friend came"),
+                 ("expired", "Expired"), ("paused", "Paused")]
+
+
+def _coupon_status_q(key, today):
+    unused = Q(status="ISSUED", issue__visit__isnull=True)
+    return {
+        "free": Q(status="FREE"),
+        "stock": Q(status="ALLOCATED"),
+        "issued": Q(status="ISSUED"),
+        "used": Q(status="ISSUED", issue__visit__isnull=False),
+        "paused": unused & Q(issue__is_paused=True),
+        "expired": unused & Q(issue__is_paused=False, issue__expires_on__lt=today),
+        "waiting": unused & Q(issue__is_paused=False) & (Q(issue__expires_on__isnull=True) | Q(issue__expires_on__gte=today)),
+    }.get(key)
+
+
+COUPON_SORTS = {"number": ["batch__code", "number"], "-number": ["-batch__code", "-number"], "issued": ["-issue__created_at", "number"],
+                "expires": ["issue__expires_on", "number"], "holder": ["issue__customer__name", "number"], "club": ["club__name", "number"]}
+
+
+@api_view(["GET"])
+def coupon_list(request):
+    """Every printed coupon number: filter by batch, club, status; search by number, holder or friend."""
+    club = read_club(request)
+    admin = request.user.is_admin and not club
+    p = request.query_params
+    today = timezone.localdate()
+    qs = CouponUnit.objects.select_related("batch", "club", "issue__customer", "issue__coach", "issue__visit__visitor")
+    if club:
+        qs = qs.filter(club=club)
+    elif p.get("club"):
+        qs = qs.filter(club_id=p["club"]) if p["club"] != "none" else qs.filter(club__isnull=True)
+    if p.get("batch"):
+        qs = qs.filter(batch_id=p["batch"])
+    q = (p.get("q") or "").strip().lstrip("#")
+    if q:
+        cond = _text_q(q, "issue__customer__name", "issue__customer__mobile", "issue__visit__visitor__name", "issue__visit__visitor__mobile")
+        if "-" in q and all(x.strip().isdigit() for x in q.split("-", 1)):       # a range: 35-60
+            lo, hi = sorted(int(x) for x in q.split("-", 1))
+            cond = Q(number__gte=lo, number__lte=hi)
+        elif q.isdigit():
+            cond |= Q(number=int(q))
+        qs = qs.filter(cond)
+    counts = {"all": qs.count()}
+    for k, _ in COUPON_STATUS:
+        if club and k == "free":
+            continue
+        counts[k] = qs.filter(_coupon_status_q(k, today)).count()
+    st = _coupon_status_q(p.get("status"), today)
+    if st is not None:
+        qs = qs.filter(st)
+    total = qs.count()
+    try:
+        size = int(p.get("size") or 50)
+    except ValueError:
+        size = 50
+    size = size if size in (25, 50, 100, 200) else 50
+    pages = max(1, -(-total // size))
+    try:
+        page = min(max(1, int(p.get("page") or 1)), pages)
+    except ValueError:
+        page = 1
+    rows = []
+    for u in qs.order_by(*COUPON_SORTS.get(p.get("sort"), COUPON_SORTS["number"]))[(page - 1) * size: page * size]:
+        i = getattr(u, "issue", None) if u.status == "ISSUED" else None
+        v = getattr(i, "visit", None) if i else None
+        if u.status == "FREE":
+            status = "Not allotted"
+        elif u.status == "ALLOCATED":
+            status = "In stock"
+        else:
+            status = issue_status(i, v)
+        rows.append({"unit": u.id, "number": u.number, "label": u.label(), "batch": u.batch.code, "batch_id": u.batch_id, "color": u.batch.color, "valid_days": u.batch.valid_days,
+                     "club": u.club.name if u.club_id and (admin or request.user.is_admin) else None, "club_id": u.club_id, "status": status,
+                     "issue": i.id if i else None, "holder": i.customer.name if i else None, "holder_id": i.customer_id if i else None,
+                     "purpose": i.get_purpose_display() if i else None, "coach": i.coach.name if i else None,
+                     "issued_at": d(i.created_at) if i else None, "expires_on": d(i.expires_on) if i else None,
+                     "friend": v.visitor.name if v else None, "friend_id": v.visitor_id if v else None,
+                     "can_reassign": bool(i and not v)})
+    return Response({"total": total, "counts": counts, "page": page, "pages": pages, "size": size, "results": rows,
+                     "statuses": [[k, l] for k, l in COUPON_STATUS if not (club and k == "free")]})
 
 
 def _ref_row(i, admin):
@@ -338,6 +487,20 @@ def _metrics(club_q, start, end):
     }
 
 
+def _cohort(club_q, start, end):
+    """Follow the coupons issued in the period: how far did their friends get? Each step <= the one before."""
+    issues = _between(CouponIssue.objects.filter(**club_q), "created_at", start, end)
+    visits = ReferralVisit.objects.filter(issue__in=issues)
+    friends = visits.values("visitor_id")
+    reds = Redemption.objects.filter(visit__in=visits, is_void=False)
+    return [["Coupons issued", issues.count()], ["Friends visited", visits.count()],
+            ["Day 1 redeemed", reds.filter(day=1).values("visit").distinct().count()],
+            ["Day 2 redeemed", reds.filter(day=2).values("visit").distinct().count()],
+            ["Started a trial", Trial.objects.filter(customer_id__in=friends).count()],
+            ["Completed the trial", Trial.objects.filter(customer_id__in=friends, completed_at__isnull=False).count()],
+            ["Joined CVC", CvcMembership.objects.filter(customer_id__in=friends).count()]]
+
+
 def _delta(now, before):
     if not before:
         return None
@@ -430,18 +593,19 @@ def _stock_info(club):
 
 
 def _setup(club):
+    """What is still missing before this club can run. `todo` is the plain-words line shown when a step isn't done."""
     owner = club.staff.filter(role="OWNER", is_active=True).first()
     owner_ok = bool(owner or club.admin_owner_id)
     logged_in = bool(club.admin_owner_id or (owner and owner.last_login))
-    steps = [
-        {"key": "owner", "label": "Club Owner login created", "done": owner_ok,
-         "hint": (owner.get_full_name() or owner.username) if owner else (club.admin_owner.get_full_name() if club.admin_owner_id else "Add the Club Owner from the club's page")},
-        {"key": "login", "label": "Owner has logged in", "done": logged_in, "hint": "They set their own password at first login"},
-        {"key": "coach", "label": "Add wellness coaches", "done": club.coaches.filter(is_active=True).exists(), "hint": "At least one coach is needed to issue coupons"},
-        {"key": "stock", "label": "Get a coupon range", "done": Allocation.objects.filter(club=club).exists(), "hint": "The Super Admin allocates numbers from a print batch"},
-        {"key": "issue", "label": "Issue the first coupon", "done": CouponIssue.objects.filter(club=club).exists(), "hint": "Use the coupon desk on the home screen"},
+    oname = (owner.get_full_name() or owner.username) if owner else ""
+    return [
+        {"key": "owner", "label": "Club Owner login", "done": owner_ok, "todo": "No Club Owner login yet"},
+        {"key": "login", "label": "Owner has logged in", "done": not owner_ok or logged_in,
+         "todo": f"{oname} hasn't logged in yet. Share their login, or reset it from the club page"},
+        {"key": "coach", "label": "Wellness coaches", "done": club.coaches.filter(is_active=True).exists(), "todo": "No wellness coaches yet"},
+        {"key": "stock", "label": "Coupon range", "done": Allocation.objects.filter(club=club).exists(),
+         "todo": "No coupon numbers yet. The Super Admin allocates a range"},
     ]
-    return steps
 
 
 @api_view(["GET"])
@@ -458,9 +622,7 @@ def dash(request):
         "kpis": now,
         "deltas": {k: _delta(now[k], before[k]) for k in ("visits", "d2", "trials", "cvc")} if before else None,
         "spark": _spark(club_q, start, end),
-        "funnel": [["Coupons issued", now["issued"]], ["Friends visited", now["visits"]], ["Day 1 redeemed", now["d1"]],
-                   ["Day 2 redeemed", now["d2"]], ["Trials started", now["trials"]], ["Trials completed", now["trials_done"]],
-                   ["Joined CVC", now["cvc"]]],
+        "funnel": _cohort(club_q, start, end),
         "top_inviters": _top_inviters(club_q, start, end, admin=not club),
     }
     if club:
@@ -491,6 +653,8 @@ def _admin_extras(start, end):
     visits = _count_by_club(ReferralVisit.objects.all(), start=start, end=end)
     d2 = _count_by_club(Redemption.objects.filter(day=2, is_void=False), start=start, end=end)
     trials = _count_by_club(Trial.objects.all(), start=start, end=end)
+    converted = dict(_between(Trial.objects.filter(customer__cvc__isnull=False), "created_at", start, end)
+                     .values_list("club").annotate(n=Count("id")).values_list("club", "n"))
     cvc = _count_by_club(CvcMembership.objects.all(), start=start, end=end)
     stock = dict(CouponUnit.objects.filter(status="ALLOCATED", club__isnull=False).values_list("club").annotate(n=Count("id")).values_list("club", "n"))
     last_issue = dict(CouponIssue.objects.values_list("club").annotate(m=Count("id")).values_list("club", "m"))
@@ -507,11 +671,12 @@ def _admin_extras(start, end):
         t, v = trials.get(c.id, 0), cvc.get(c.id, 0)
         row = {"id": c.id, "name": c.name, "city": c.city, "is_active": c.is_active, "owner": owner_name, "mine": bool(c.admin_owner_id),
                "issued": issued.get(c.id, 0), "visits": visits.get(c.id, 0), "d2": d2.get(c.id, 0), "trials": t, "cvc": v,
-               "conversion": round(v / t * 100) if t else None, "stock": stock.get(c.id, 0)}
+               "conversion": round(converted.get(c.id, 0) / t * 100) if t else None, "stock": stock.get(c.id, 0)}
         rows.append(row)
         if not c.is_active:
             continue
-        seen = bool(c.admin_owner_id) or bool(owner and owner.last_login and owner.last_login >= week_ago)
+        runner = owner or (c.admin_owner if c.admin_owner_id else None)
+        seen = bool(runner and runner.last_login and runner.last_login >= week_ago)
         logged_week += 1 if seen else 0
         per_day = issued30.get(c.id, 0) / 30
         if c.id in allocated and stock.get(c.id, 0) < 20:

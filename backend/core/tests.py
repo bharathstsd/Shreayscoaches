@@ -509,3 +509,64 @@ class AccountTests(Base):
         self.assertEqual(req.status, "COMPLETED")
         from .models import AuditLog
         self.assertFalse(any(g["password"] in str(a.after) + str(a.before) for a in AuditLog.objects.all()))
+
+
+class V5Tests(FlowBase):
+    def test_reassign_unused_coupon(self):
+        r = self.issue(self.ow, self.ravi, 1, "TRIAL")
+        iid = r.data["id"]
+        # wrong person: move it to Suresh; validity restarts, his trial starts
+        r = self.ow.post(f"/api/issues/{iid}/reassign", {"customer": self.suresh}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["customer_name"], "Suresh")
+        self.assertTrue(Trial.objects.filter(customer_id=self.suresh).exists())
+        self.assertIn("already with", self.ow.post(f"/api/issues/{iid}/reassign", {"customer": self.suresh}, format="json").data["error"])
+        # Ravi can now get a trial coupon again (his link was freed)
+        self.assertEqual(self.issue(self.ow, self.ravi, 2, "TRIAL").status_code, 201)
+        # a brand-new customer straight from the reassign screen
+        r = self.ow.post(f"/api/issues/{iid}/reassign", {"new_customer": {"name": "Kiran", "mobile": "9701234567"}}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        # supervisors can't; other clubs can't see it
+        self.assertEqual(self.sp.post(f"/api/issues/{iid}/reassign", {"customer": self.ravi}, format="json").status_code, 403)
+        r = self.as_(self.owner_b).post(f"/api/issues/{iid}/reassign", {"customer": self.ravi}, format="json")
+        self.assertIn(r.status_code, (400, 403, 404))
+        self.assertEqual(CouponIssue.objects.get(pk=iid).customer.name, "Kiran")
+        # once a friend has visited it can't move
+        self.ow.post("/api/visits", {"issue": iid, "visitor_name": "Friend", "visitor_mobile": "9811112222"}, format="json")
+        self.assertIn("already visited", self.ow.post(f"/api/issues/{iid}/reassign", {"customer": self.ravi}, format="json").data["error"])
+
+    def test_coupon_list_filters_and_scope(self):
+        self.issue(self.ow, self.ravi, 1, "TRIAL")
+        d = self.ad.get(f"/api/list/coupons?batch={self.b['id']}&size=25").data
+        self.assertEqual(d["counts"]["all"], 100)
+        self.assertEqual((d["counts"]["free"], d["counts"]["stock"], d["counts"]["waiting"]), (50, 49, 1))
+        self.assertEqual(d["pages"], 4)
+        d = self.ad.get(f"/api/list/coupons?club={self.a.id}&status=waiting").data
+        self.assertEqual(d["results"][0]["holder"], "Ravi")
+        self.assertTrue(d["results"][0]["can_reassign"])
+        self.assertEqual(self.ad.get("/api/list/coupons?q=10-19").data["total"], 10)
+        self.assertEqual(self.ad.get("/api/list/coupons?q=Ravi").data["total"], 1)
+        # a club login sees only its own coupons, never "free" ones
+        d = self.ow.get(f"/api/list/coupons?club={Club.objects.get(name='Club B').id}").data
+        self.assertEqual(d["total"], 50)
+        self.assertNotIn("free", d["counts"])
+
+    def test_customer_list_pages_sort_and_action(self):
+        for k in range(30):
+            self.customer(self.ow, f"Cust {k:02d}", f"97000000{k:02d}", self.coach)
+        d = self.ow.get("/api/list/customers?size=10&sort=name").data
+        self.assertEqual((d["total"], d["pages"], d["size"]), (32, 4, 10))
+        self.assertEqual(d["results"][0]["name"], "Cust 00")
+        self.assertEqual(self.ow.get("/api/list/customers?size=10&sort=-name").data["results"][0]["name"], "Suresh")
+        self.assertEqual(self.ow.get("/api/list/customers?size=10&page=99").data["page"], 4)
+        # a trial waiting for Day 1 needs action today
+        self.ow.post("/api/trials", {"customer": self.ravi}, format="json")
+        d = self.ow.get("/api/list/customers?stage=Action").data
+        self.assertEqual(d["counts"]["Action"], 1)
+        self.assertEqual((d["results"][0]["name"], d["results"][0]["next"]), ("Ravi", "Mark Day 1"))
+
+    def test_session_does_not_expire_and_survives_second_login(self):
+        c1 = self.as_(self.owner)
+        c2 = self.as_(self.owner)            # another device
+        self.assertEqual(c1.get("/api/auth/me").status_code, 200)
+        self.assertEqual(c2.get("/api/auth/me").status_code, 200)

@@ -43,19 +43,58 @@ export function Customers({ ctx }) {
 
 const SOURCES = [
   ["WALKIN", "Walk-in", "Came on their own"],
-  ["COUPON", "With a coupon", "A customer's invitation coupon"],
-  ["EXTERNAL", "Referred by someone not in the app", "Friend outside the app or another club · complimentary visits"],
+  ["COUPON", "Invitation coupon", "Brought a customer's coupon"],
+  ["EXTERNAL", "Referred from outside", "Friend not in the app · complimentary visits"],
   ["OTHER", "Other", "Social media, event, etc."],
 ];
+const SOURCE_FIELDS = { invite_number: "", invite_batch: "", referrer_name: "", referrer_mobile: "", source_note: "" };
+
+// Looks up the coupon number as it is typed: batch, who holds it, and whether a friend can still use it.
+function CouponLookup({ ctx, number, batch, setBatch, onState }) {
+  const [res, setRes] = useState(null);
+  const n = String(number || "").replace(/\D/g, "");
+  useEffect(() => {
+    if (!n) { setRes(null); onState(null); return; }
+    let live = true;
+    setRes({ loading: true });
+    const t = setTimeout(async () => {
+      try {
+        const r = await api(`desk?number=${n}${batch ? `&batch=${encodeURIComponent(batch)}` : ""}`, { club: ctx.club });
+        if (live) { setRes(r); onState(r.state); }
+      } catch (e) { if (live) { setRes({ state: "error", message: e.message }); onState("error"); } }
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [n, batch]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!res) return <p className="hint">Type the number printed on the coupon. The batch and holder fill in by themselves.</p>;
+  if (res.loading) return <p className="hint">Looking up #{n}…</p>;
+  const tk = <span className="ctk sm" style={res.color ? { borderColor: res.color } : null}><i>{res.batch}</i><b>#{res.number}</b></span>;
+  if (res.state === "choose") return (
+    <div className="lk warn"><b>#{res.number} is in {res.choices.length} batches. Which one is printed on the coupon?</b>
+      <div className="seg-h" role="radiogroup">{res.choices.map((c) => <label key={c.batch_id} className={batch === c.batch ? "on" : ""}><input type="radio" name="ib" checked={batch === c.batch} onChange={() => setBatch(c.batch)} />{c.batch} <small>{c.status}</small></label>)}</div>
+    </div>);
+  if (res.state === "waiting") return (
+    <div className="lk good">{tk}<span><b>Given to {res.holder}</b> on {fmtDate(res.issued_at)} · {res.purpose}<br /><small>Valid till {fmtDate(res.expires_on)} · coach {res.coach}</small></span>
+      {batch && <button type="button" className="linkbtn" onClick={() => setBatch("")}>change batch</button>}</div>);
+  const msg = {
+    stock: "This coupon hasn't been given to anyone yet, so it can't have brought a friend. Check the number.",
+    registered: `Already used: ${res.visitor} came with this coupon.`, d1: `Already used: ${res.visitor} came with this coupon.`, done: `Already used: ${res.visitor} came with this coupon.`,
+    expired: `This coupon expired on ${fmtDate(res.expires_on)}${res.holder ? ` (given to ${res.holder})` : ""}.`,
+    paused: `This coupon is paused${res.pause_reason ? ` (${res.pause_reason.toLowerCase()})` : ""}. Resume it from ${res.holder}'s page first.`,
+    other: "This number belongs to another club's coupons.", missing: `#${res.number} isn't one of this club's coupons.`, error: res.message,
+  }[res.state] || "This coupon can't be used.";
+  return <div className="lk bad">{res.batch && tk}<span>{msg}</span></div>;
+}
 
 export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
   const coaches = useCoaches(ctx);
   const isNew = !customer;
   const [f, setF] = useState(customer ? { name: customer.name, mobile: customer.mobile, coach: customer.coach || "", gender: customer.gender || "", dob: customer.dob || "", notes: customer.notes || "" }
-    : { source: "", name: "", mobile: "", coach: "", gender: "", dob: "", notes: "", invite_number: "", invite_batch: "", referrer_name: "", referrer_mobile: "", source_note: "", day1: true });
+    : { source: "WALKIN", name: "", mobile: "", coach: "", gender: "", dob: "", notes: "", ...SOURCE_FIELDS, day1: true });
   const [more, setMore] = useState(!!customer);
+  const [coupon, setCoupon] = useState(null);
   const [run, busy] = useAction();
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const setSource = (k) => { setF({ ...f, ...SOURCE_FIELDS, source: k }); setCoupon(null); };   // clear the other options' fields
   const head = (coaches.data || []).find((c) => c.is_head && c.is_active);
   async function save(e) {
     e.preventDefault();
@@ -65,22 +104,22 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
     if (r) onSaved(r);
   }
   const visits = f.source === "COUPON" || f.source === "EXTERNAL";
+  const blocked = f.source === "COUPON" && coupon !== "waiting";
   return (
     <Sheet title={title || (customer ? "Edit customer" : "New customer")} onClose={onClose}>
       <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "74vh", overflowY: "auto" }}>
-        {isNew && <>
-          <p className="lbl">How did they come?</p>
-          <div className="pick">
-            {SOURCES.map(([k, l, h]) => <button type="button" key={k} className={f.source === k ? "on" : ""} onClick={() => setF({ ...f, source: k })}><span className="t"><b>{l}</b><i>{h}</i></span></button>)}
+        <Field label="Full name" id="fn" value={f.name} onChange={set("name")} required autoFocus={isNew} />
+        <Field label="Mobile (10 digits)" id="fm" value={f.mobile} onChange={set("mobile")} inputMode="numeric" required />
+        {isNew && <fieldset className="src">
+          <legend className="lbl">How did they come?</legend>
+          <div className="seg-h" role="radiogroup">
+            {SOURCES.map(([k, l, h]) => <label key={k} className={f.source === k ? "on" : ""} title={h}><input type="radio" name="src" value={k} checked={f.source === k} onChange={() => setSource(k)} />{l}</label>)}
           </div>
-        </>}
-        {(!isNew || f.source) && <>
-          {f.source === "COUPON" && (
-            <div className="btns">
-              <Field label="Coupon number" id="fi" value={f.invite_number} onChange={set("invite_number")} inputMode="numeric" placeholder="e.g. 35" required />
-              <Field label="Batch (only if asked)" id="fib" value={f.invite_batch} onChange={set("invite_batch")} placeholder="e.g. PB-0002" />
-            </div>
-          )}
+          <p className="hint">{(SOURCES.find((x) => x[0] === f.source) || [])[2]}</p>
+          {f.source === "COUPON" && <>
+            <Field label="Coupon number" id="fi" value={f.invite_number} onChange={(e) => setF({ ...f, invite_number: e.target.value, invite_batch: "" })} inputMode="numeric" placeholder="e.g. 35" required />
+            <CouponLookup ctx={ctx} number={f.invite_number} batch={f.invite_batch} setBatch={(b) => setF((x) => ({ ...x, invite_batch: b }))} onState={setCoupon} />
+          </>}
           {f.source === "EXTERNAL" && <>
             <div className="btns">
               <Field label="Referred by (name)" id="frn" value={f.referrer_name} onChange={set("referrer_name")} placeholder="e.g. Sunita" required />
@@ -89,27 +128,25 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
             <Field label="Where are they from? (optional)" id="frs" value={f.source_note} onChange={set("source_note")} placeholder="e.g. Sneha Wellness World, Chittoor" />
           </>}
           {f.source === "OTHER" && <Field label="How did they hear about us?" id="fos" value={f.source_note} onChange={set("source_note")} placeholder="e.g. Instagram, health camp" />}
-          <Field label="Full name" id="fn" value={f.name} onChange={set("name")} required />
-          <Field label="Mobile (10 digits)" id="fm" value={f.mobile} onChange={set("mobile")} inputMode="numeric" required />
           {visits && (
             <label style={{ display: "flex", gap: 10, alignItems: "center", cursor: "pointer", fontSize: 14 }}>
               <input type="checkbox" checked={f.day1} onChange={(e) => setF({ ...f, day1: e.target.checked })} style={{ width: 20, height: 20 }} />
               <span>They're here today: record <b>Day 1</b> now{f.source === "EXTERNAL" ? " (complimentary)" : ""}</span>
             </label>
           )}
-          <Field label="Wellness coach" id="fc" as="select" value={f.coach} onChange={set("coach")}>
-            <option value="">{head ? `${head.name} · Head coach (default)` : "Not assigned yet"}</option>
-            {(coaches.data || []).filter((c) => c.is_active && !c.is_head).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </Field>
-          {!more ? <button type="button" className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => setMore(true)}>+ Gender, date of birth, notes</button> : <>
-            <div className="btns">
-              <Field label="Gender" id="fg" as="select" value={f.gender} onChange={set("gender")}><option value="">—</option><option>Female</option><option>Male</option><option>Other</option></Field>
-              <Field label="Date of birth" id="fd" type="date" value={f.dob} onChange={set("dob")} max={new Date().toISOString().slice(0, 10)} />
-            </div>
-            <Field label="Notes" id="fo" as="textarea" value={f.notes} onChange={set("notes")} />
-          </>}
-          <div className="btns"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn" disabled={busy}>Save</button></div>
+        </fieldset>}
+        <Field label="Wellness coach" id="fc" as="select" value={f.coach} onChange={set("coach")}>
+          <option value="">{head ? `${head.name} · Head coach (default)` : "Not assigned yet"}</option>
+          {(coaches.data || []).filter((c) => c.is_active && !c.is_head).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </Field>
+        {!more ? <button type="button" className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => setMore(true)}>+ Gender, date of birth, notes</button> : <>
+          <div className="btns">
+            <Field label="Gender" id="fg" as="select" value={f.gender} onChange={set("gender")}><option value="">—</option><option>Female</option><option>Male</option><option>Other</option></Field>
+            <Field label="Date of birth" id="fd" type="date" value={f.dob} onChange={set("dob")} max={new Date().toISOString().slice(0, 10)} />
+          </div>
+          <Field label="Notes" id="fo" as="textarea" value={f.notes} onChange={set("notes")} />
         </>}
+        <div className="btns"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn" disabled={busy || blocked}>Save</button></div>
       </form>
     </Sheet>
   );

@@ -83,8 +83,7 @@ def login(request):
     if user.must_change_password and user.temp_password_expires and user.temp_password_expires < timezone.now():
         PasswordResetRequest.objects.filter(user=user, status="GENERATED").update(status="EXPIRED")
         raise Rule("Your temporary password has expired. Ask the Super Admin for a new one.")
-    Token.objects.filter(user=user).delete()
-    token = Token.objects.create(user=user)
+    token, _ = Token.objects.get_or_create(user=user)    # the same login on a phone and a laptop stays logged in on both
     user.last_login = timezone.now()
     user.save(update_fields=["last_login"])
     AuditLog.objects.create(actor=user, club=user.club, action="login", entity="user", entity_id=str(user.pk), ip=client_ip(request))
@@ -646,7 +645,7 @@ def allocations(request):
     if request.method == "GET":
         qs = scoped(Allocation.objects.select_related("batch", "club"), request)
         unused = dict(CouponUnit.objects.filter(status="ALLOCATED", allocation__isnull=False).values_list("allocation").annotate(n=Count("id")))
-        return Response([{"id": a.id, "batch": a.batch.code, "club": a.club.name, "club_id": a.club_id, "start": a.start_number,
+        return Response([{"id": a.id, "batch": a.batch.code, "batch_id": a.batch_id, "color": a.batch.color, "club": a.club.name, "club_id": a.club_id, "start": a.start_number,
                           "end": a.end_number, "quantity": a.end_number - a.start_number + 1, "unused": unused.get(a.id, 0),
                           "date": d(a.created_at)} for a in qs])
     if not request.user.is_admin:
@@ -1000,6 +999,35 @@ def weekly_approve(request, pk):
 
 
 # =====================================================================  COUPON ISSUE
+def _purpose_link(request, cust, purpose):
+    """Check the customer can get a coupon for this purpose; return the record it is linked to."""
+    q = {}
+    if purpose == "TRIAL":
+        if hasattr(cust, "cvc"):
+            raise Rule("This customer is a CVC member, so a trial coupon can't be given.")
+        trial = cust.trial if hasattr(cust, "trial") else _start_trial(request, cust)
+        if hasattr(trial, "coupon"):
+            raise Rule("A trial coupon was already given to this customer.")
+        q["trial"] = trial
+    elif purpose == "CVC":
+        trial = cust.trial if hasattr(cust, "trial") else None
+        if not trial or not trial.is_completed:
+            raise Rule("CVC coupons need a completed 3-day trial first.")
+        if not hasattr(cust, "cvc"):
+            raise Rule("Convert this customer to CVC first.")
+        if hasattr(cust.cvc, "coupon"):
+            raise Rule("A CVC coupon was already given to this customer.")
+        q["cvc"] = cust.cvc
+    else:
+        if not hasattr(cust, "cvc"):
+            raise Rule("Weekly Results coupons are for CVC members.")
+        award = cust.weekly_results.filter(award_approved=True, coupon__isnull=True).first()
+        if not award:
+            raise Rule("This customer has no approved Best Results award waiting for a coupon.")
+        q["weekly"] = award
+    return q
+
+
 @api_view(["GET", "POST"])
 def issues(request):
     if request.method == "GET":
@@ -1031,30 +1059,7 @@ def issues(request):
             raise Rule("That coupon isn't in this club's stock.")
         if unit.status != "ALLOCATED":
             raise Rule(f"{unit.label()} has already been issued.")
-        q = {}
-        if purpose == "TRIAL":
-            if hasattr(cust, "cvc"):
-                raise Rule("This customer is a CVC member, so a trial coupon can't be given.")
-            trial = cust.trial if hasattr(cust, "trial") else _start_trial(request, cust)
-            if hasattr(trial, "coupon"):
-                raise Rule("A trial coupon was already given to this customer.")
-            q["trial"] = trial
-        elif purpose == "CVC":
-            trial = cust.trial if hasattr(cust, "trial") else None
-            if not trial or not trial.is_completed:
-                raise Rule("CVC coupons need a completed 3-day trial first.")
-            if not hasattr(cust, "cvc"):
-                raise Rule("Convert this customer to CVC first.")
-            if hasattr(cust.cvc, "coupon"):
-                raise Rule("A CVC coupon was already given to this customer.")
-            q["cvc"] = cust.cvc
-        else:
-            if not hasattr(cust, "cvc"):
-                raise Rule("Weekly Results coupons are for CVC members.")
-            award = cust.weekly_results.filter(award_approved=True, coupon__isnull=True).first()
-            if not award:
-                raise Rule("This customer has no approved Best Results award waiting for a coupon.")
-            q["weekly"] = award
+        q = _purpose_link(request, cust, purpose)
         expires = timezone.localdate() + timedelta(days=unit.batch.valid_days)
         issue = CouponIssue.objects.create(unit=unit, customer=cust, club=club, purpose=purpose, coach=coach, created_by=request.user,
                                            expires_on=expires, **q)
@@ -1087,6 +1092,51 @@ def issue_detail(request, pk):
     i.save()
     audit(request, "pause" if i.is_paused else "resume", "coupon_issue", i)
     return Response(issue_json(i))
+
+
+@api_view(["POST"])
+def issue_reassign(request, pk):
+    """Give an issued coupon that no friend has used yet to a different customer (wrong person, or the holder handed it back)."""
+    i = get_scoped(CouponIssue, request, pk)
+    require_change(request.user, i)
+    club = i.club
+    data = request.data
+    purpose = data.get("purpose") or i.purpose
+    if purpose not in ("TRIAL", "CVC", "WEEKLY"):
+        raise Rule("Choose what the coupon is for.")
+    with transaction.atomic():
+        i = CouponIssue.objects.select_for_update().select_related("unit__batch", "customer").get(pk=i.pk)
+        if hasattr(i, "visit"):
+            raise Rule("A friend has already visited with this coupon, so it can't be given to someone else.")
+        if not data.get("customer") and isinstance(data.get("new_customer"), dict):
+            nc = create_customer(request, club, {**data["new_customer"], "coach": data.get("coach")})
+            audit(request, "create", "customer", nc, after=customer_json(nc))
+            data = {**data, "customer": nc.pk}
+        cust = Customer.objects.select_for_update().filter(pk=data.get("customer"), club=club, is_deleted=False).first()
+        if not cust:
+            raise Rule("Choose a customer from this club.")
+        if cust.pk == i.customer_id and purpose == i.purpose:
+            raise Rule(f"{i.unit.label()} is already with {cust.name}.")
+        before = issue_json(i)
+        old_name = i.customer.name
+        # free the old link first, so the same customer can switch purpose
+        i.trial = i.cvc = i.weekly = None
+        i.save(update_fields=["trial", "cvc", "weekly"])
+        q = _purpose_link(request, cust, purpose)
+        coach = cust.coach or coach_for(club, data.get("coach"))
+        if not cust.coach:
+            cust.coach = coach
+            cust.save(update_fields=["coach"])
+        i.customer, i.purpose, i.coach = cust, purpose, coach
+        i.trial, i.cvc, i.weekly = q.get("trial"), q.get("cvc"), q.get("weekly")
+        i.expires_on = timezone.localdate() + timedelta(days=i.unit.batch.valid_days)    # validity restarts from today
+        i.is_paused, i.pause_reason = False, ""
+        i.updated_by = request.user
+        i.save()
+    audit(request, "reassign", "coupon_issue", i, before=before, after=issue_json(i))
+    out = issue_json(i)
+    out["message"] = f"{i.unit.label()} moved from {old_name} to {cust.name}. Valid till {i.expires_on:%d %b %Y}."
+    return Response(out)
 
 
 # =====================================================================  REFERRAL VISITS & REDEMPTION

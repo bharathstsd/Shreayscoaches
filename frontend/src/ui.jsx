@@ -52,10 +52,10 @@ export function Field({ label, id, as, children, ...props }) {
   );
 }
 
-export function Sheet({ title, onClose, children }) {
+export function Sheet({ title, onClose, children, wide }) {
   return (
     <div className="sheet-bg" onClick={(e) => e.target === e.currentTarget && onClose && onClose()}>
-      <div className="sheet" role="dialog" aria-label={title}>
+      <div className={"sheet" + (wide ? " wide" : "")} role="dialog" aria-label={title}>
         <p className="h2">{title}</p>
         {children}
       </div>

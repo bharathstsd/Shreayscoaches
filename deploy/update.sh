@@ -11,6 +11,8 @@ git pull -q --ff-only origin main
 mkdir -p /var/log/shreyas-coupons && touch /var/log/shreyas-coupons/app.log
 chown -R www-data:www-data /var/log/shreyas-coupons && chmod 750 /var/log/shreyas-coupons
 grep -q '^LOG_DIR=' backend/.env || echo 'LOG_DIR=/var/log/shreyas-coupons' >> backend/.env
+# Stay logged in until Log out (older installs had a 30-day limit)
+sed -i 's/^TOKEN_TTL_HOURS=720$/TOKEN_TTL_HOURS=0/' backend/.env
 bash deploy/manage.sh migrate --noinput
 bash deploy/manage.sh collectstatic --noinput >/dev/null
 cd frontend

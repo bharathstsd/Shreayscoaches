@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { copyText, Empty, Field, fmtDate, Icon, Kv, Loading, Sheet, useAction, useLoad, useToast } from "../ui";
+import { Applied, IssueFlow, Pager, SortTh } from "./V2";
 
 export const greet = () => { const h = new Date().getHours(); return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening"; };
 
@@ -227,6 +228,98 @@ function StaffForm({ ctx, club, replace, onClose, onSaved }) {
 
 // ---------------- coupons ----------------
 export function Coupons({ ctx }) {
+  const [tab, setTab] = useState("ranges");
+  const [init, setInit] = useState({});
+  const [k, setK] = useState(0);
+  const see = (f) => { setInit(f); setK((x) => x + 1); setTab("numbers"); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  return (
+    <>
+      <div className="seg" style={{ maxWidth: 420 }} role="tablist">
+        <button role="tab" aria-selected={tab === "ranges"} className={tab === "ranges" ? "on" : ""} onClick={() => setTab("ranges")}>Batches &amp; ranges</button>
+        <button role="tab" aria-selected={tab === "numbers"} className={tab === "numbers" ? "on" : ""} onClick={() => see({})}>Coupon numbers</button>
+      </div>
+      {tab === "ranges" ? <BatchesAndRanges ctx={ctx} see={see} /> : <CouponNumbers key={k} ctx={ctx} init={init} />}
+    </>
+  );
+}
+
+const ds = (x) => (x ? new Date(x.length > 10 ? x : x + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—");
+const CSTATUS_PILL = { "Not allotted": "grey", "In stock": "grey", Waiting: "gold", "Friend registered": "warn", "Day 1 done": "warn", "Day 2 done": "good", Expired: "bad", Paused: "grey" };
+
+export function CouponNumbers({ ctx, init }) {
+  const batches = useLoad("batches");
+  const blank = { batch: "", club: "", status: "", q: "" };
+  const [f, setF] = useState({ ...blank, ...init });
+  const [sort, setSort] = useState("number");
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState("50");
+  const [dq, setDq] = useState(f.q);
+  const [moving, setMoving] = useState(null);
+  useEffect(() => { const t = setTimeout(() => setDq(f.q.trim()), 250); return () => clearTimeout(t); }, [f.q]);
+  useEffect(() => { setPage(1); }, [f.batch, f.club, f.status, dq, sort, size]);
+  const qstr = Object.entries({ ...f, q: dq, sort, page, size }).filter(([, v]) => v !== "" && v != null).map(([x, v]) => `${x}=${encodeURIComponent(v)}`).join("&");
+  const { data, error, reload } = useLoad(`list/coupons?${qstr}`);
+  const set = (x, v) => setF((o) => ({ ...o, [x]: v }));
+  const batch = (batches.data || []).find((x) => String(x.id) === f.batch);
+  const club = (ctx.clubs || []).find((c) => String(c.id) === f.club);
+  const statuses = data ? data.statuses : [];
+  const openHolder = (r) => { ctx.switchWs(String(r.club_id)); setTimeout(() => ctx.go("customer", r.holder_id), 0); };
+  return (
+    <>
+      <section className="fbar">
+        <div className="top2">
+          <label className="sinp" htmlFor="cq"><Icon name="search" size={18} /><input id="cq" placeholder="Number, range (35-60), holder or friend" value={f.q} onChange={(e) => set("q", e.target.value)} autoComplete="off" /></label>
+          <select className="sel" aria-label="Batch" value={f.batch} onChange={(e) => set("batch", e.target.value)}><option value="">All batches</option>{(batches.data || []).map((x) => <option key={x.id} value={x.id}>{x.code} · #{x.start}–#{x.end}</option>)}</select>
+          <select className="sel" aria-label="Club" value={f.club} onChange={(e) => set("club", e.target.value)}><option value="">All clubs</option><option value="none">Not allotted to a club</option>{(ctx.clubs || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select className="sel" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}><option value="number">Number ↑</option><option value="-number">Number ↓</option><option value="issued">Recently issued</option><option value="expires">Expiring soonest</option><option value="holder">Holder A–Z</option><option value="club">Club A–Z</option></select>
+        </div>
+        <div className="fchips" role="group" aria-label="Status">
+          {[["", "All"], ...statuses].map(([x, l]) => <button key={x || "all"} className={"chip" + (f.status === x ? " on" : "")} onClick={() => set("status", x)}>{l}{data && <span className="n">{data.counts[x || "all"]}</span>}</button>)}
+        </div>
+        <Applied items={[["q", "Search", dq], ["batch", "Batch", batch && batch.code], ["club", "Club", f.club && (club ? club.name : "Not allotted")], ["status", "Status", (statuses.find((x) => x[0] === f.status) || [])[1]]]}
+          clear={(x) => setF(x === "*" ? blank : { ...f, [x]: "" })} />
+      </section>
+      <section className="panel">
+        {error ? <p className="err">{error}</p> : !data ? <Loading /> : data.results.length === 0 ? <div className="empty"><b>No coupons match</b></div> : <>
+          <div className="tw tblonly"><table><thead><tr>
+            <SortTh label="Coupon" k="number" desc="-number" sort={sort} setSort={setSort} /><th>Status</th><SortTh label="Club" k="club" sort={sort} setSort={setSort} />
+            <SortTh label="Given to" k="holder" sort={sort} setSort={setSort} /><SortTh label="Issued" k="issued" sort={sort} setSort={setSort} r />
+            <SortTh label="Expires" k="expires" sort={sort} setSort={setSort} r /><th>Friend</th><th />
+          </tr></thead><tbody>
+            {data.results.map((r) => <tr key={r.unit}>
+              <td className="num" style={{ whiteSpace: "nowrap" }}><span className="cdot" style={{ background: r.color }} />{r.batch} <b>#{r.number}</b></td>
+              <td><span className={"pill " + (CSTATUS_PILL[r.status] || "grey")}>{r.status}</span></td>
+              <td>{r.club || <span className="muted">—</span>}</td>
+              <td className="clip">{r.holder ? <><button className="linkbtn" onClick={() => openHolder(r)}>{r.holder}</button><div className="muted sm">{r.purpose}</div></> : <span className="muted">—</span>}</td>
+              <td className="r muted num">{ds(r.issued_at)}</td>
+              <td className="r muted num">{ds(r.expires_on)}</td>
+              <td className="clip">{r.friend || <span className="muted">—</span>}</td>
+              <td style={{ textAlign: "right" }}>{r.can_reassign && <button className="chip" onClick={() => setMoving(r)}>Give to another</button>}</td>
+            </tr>)}
+          </tbody></table></div>
+          <div className="cards">{data.results.map((r) => (
+            <div key={r.unit} className="pc" style={{ cursor: "default", flexWrap: "wrap" }}>
+              <span className="t"><b><span className="cdot" style={{ background: r.color }} />{r.batch} #{r.number}</b>
+                <i>{r.holder ? `${r.holder}${r.club ? " · " + r.club : ""}` : r.club || "Not given to a club yet"}</i>
+                {(r.expires_on || r.friend) && <i>{r.friend ? `Friend: ${r.friend}` : `Expires ${ds(r.expires_on)}`}</i>}</span>
+              <span className={"pill " + (CSTATUS_PILL[r.status] || "grey")}>{r.status}</span>
+              {r.can_reassign && <button className="chip" style={{ width: "100%" }} onClick={() => setMoving(r)}>Give to another customer</button>}
+            </div>))}</div>
+          <Pager data={data} page={page} setPage={setPage} size={size} setSize={setSize} sizes={[25, 50, 100, 200]} />
+        </>}
+      </section>
+      {moving && (
+        <Sheet title={`Give ${moving.label} to another customer`} onClose={() => setMoving(null)} wide>
+          <IssueFlow ctx={{ ...ctx, club: moving.club_id, clubName: moving.club }} d={{ ...moving, issue: moving.issue }}
+            reassign={{ issue: moving.issue, holder: moving.holder, purpose: moving.purpose }}
+            reset={() => { setMoving(null); reload(); }} onCancel={() => setMoving(null)} />
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+function BatchesAndRanges({ ctx, see }) {
   const b = useLoad("batches");
   const a = useLoad("allocations");
   const [run, busy] = useAction();
@@ -234,6 +327,8 @@ export function Coupons({ ctx }) {
   const [del, setDel] = useState(null);
   const [valid, setValid] = useState(null);
   const [taking, setTaking] = useState(null);
+  const [rq, setRq] = useState("");
+  const [rsort, setRsort] = useState("club");
   if (b.error || a.error) return <p className="err">{b.error || a.error}</p>;
   if (!b.data || !a.data) return <Loading />;
   async function remove() {
@@ -244,8 +339,8 @@ export function Coupons({ ctx }) {
   return (
     <>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <button className="btn" onClick={() => ctx.go("allocate")} disabled={!b.data.length}>Allocate a range to a club</button>
-        <button className="btn ghost" onClick={() => setAdding(true)}>+ New print batch</button>
+        <button className="btn" style={{ width: "auto" }} onClick={() => ctx.go("allocate")} disabled={!b.data.length}>Allocate a range to a club</button>
+        <button className="btn ghost" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New print batch</button>
       </div>
       <div className="split">
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -255,7 +350,7 @@ export function Coupons({ ctx }) {
             <div key={x.id} className="card">
               <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><span style={{ width: 12, height: 12, borderRadius: 3, background: x.color }} /><b style={{ flex: 1 }}>{x.code}{x.name ? " · " + x.name : ""}</b><span className="tag grey">#{x.start} – #{x.end}</span></div>
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: "var(--muted)" }}><span>{x.quantity} printed</span><span>{x.with_clubs} with clubs</span><span>{x.issued} issued</span><span>{x.free} not allocated</span></div>
-              <div className="rowflex"><span className="pill gold">Valid {x.valid_days} days after issue</span><button className="linkbtn" onClick={() => setValid({ ...x, v: String(x.valid_days) })}>Change</button></div>
+              <div className="rowflex"><span className="pill gold">Valid {x.valid_days} days after issue</span><button className="linkbtn" onClick={() => setValid({ ...x, v: String(x.valid_days) })}>Change</button><span style={{ flex: 1 }} /><button className="btn ghost sm" onClick={() => see({ batch: String(x.id) })}>See its coupons →</button></div>
               {x.deletable ? <button className="btn danger" style={{ alignSelf: "flex-start" }} onClick={() => setDel(x)}>Delete batch permanently</button>
                 : <span className="tag gold" style={{ alignSelf: "flex-start" }}><Icon name="lock" size={12} width={2} />In use ({x.issued} issued) · can't be deleted</span>}
             </div>
@@ -263,12 +358,32 @@ export function Coupons({ ctx }) {
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <p className="lbl">Ranges given to clubs</p>
-          {a.data.length === 0 ? <Empty>Nothing allocated yet.</Empty> : (
-            <div className="tbl-wrap"><table style={{ minWidth: 480 }}><thead><tr><th>Club</th><th>Batch</th><th>Numbers</th><th>Unused</th><th /></tr></thead><tbody>
-              {a.data.map((x) => <tr key={x.id}><td>{x.club}</td><td>{x.batch}</td><td>#{x.start} – #{x.end}</td><td>{x.unused} of {x.quantity}</td>
-                <td style={{ textAlign: "right" }}>{x.unused > 0 && <button className="chip" onClick={() => setTaking(x)}>Take back unused</button>}</td></tr>)}
-            </tbody></table></div>
-          )}
+          {a.data.length === 0 ? <Empty>Nothing allocated yet.</Empty> : <>
+            <label className="sinp" htmlFor="rq"><Icon name="search" size={18} /><input id="rq" placeholder="Search club, batch or a number" value={rq} onChange={(e) => setRq(e.target.value)} autoComplete="off" /></label>
+            {(() => {
+              const t = rq.trim().toLowerCase().replace(/^#/, "");
+              const n = /^\d+$/.test(t) ? Number(t) : null;
+              const rows = a.data.filter((x) => !t || (n != null ? n >= x.start && n <= x.end : (x.club + " " + x.batch).toLowerCase().includes(t)));
+              const key = rsort.replace(/^-/, ""), dir = rsort.startsWith("-") ? -1 : 1;
+              const val = (x) => key === "numbers" ? x.start : key === "unused" ? x.unused : key === "date" ? x.date || "" : String(x[key] || "").toLowerCase();
+              rows.sort((p, q) => (val(p) > val(q) ? 1 : val(p) < val(q) ? -1 : 0) * dir);
+              if (!rows.length) return <Empty>No range matches "{rq}".</Empty>;
+              return (
+                <div className="tbl-wrap"><table style={{ minWidth: 520 }}><thead><tr>
+                  <SortTh label="Club" k="club" desc="-club" sort={rsort} setSort={setRsort} /><SortTh label="Batch" k="batch" desc="-batch" sort={rsort} setSort={setRsort} />
+                  <SortTh label="Numbers" k="numbers" desc="-numbers" sort={rsort} setSort={setRsort} /><SortTh label="Unused" k="-unused" desc="unused" sort={rsort} setSort={setRsort} r /><th />
+                </tr></thead><tbody>
+                  {rows.map((x) => <tr key={x.id}>
+                    <td><button className="linkbtn" onClick={() => see({ club: String(x.club_id) })}>{x.club}</button></td>
+                    <td><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id) })}>{x.batch}</button></td>
+                    <td className="num"><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id), club: String(x.club_id), q: `${x.start}-${x.end}` })}>#{x.start} – #{x.end}</button></td>
+                    <td className="r num">{x.unused} of {x.quantity}</td>
+                    <td style={{ textAlign: "right" }}>{x.unused > 0 && <button className="chip" onClick={() => setTaking(x)}>Take back unused</button>}</td></tr>)}
+                </tbody></table></div>
+              );
+            })()}
+            <p className="hint">Tap a club, batch or range to see its coupon numbers.</p>
+          </>}
         </div>
       </div>
       {adding && <BatchForm onClose={() => setAdding(false)} onSaved={() => { setAdding(false); b.reload(); }} />}

@@ -15,11 +15,11 @@ urlpatterns = [
     path("customers", v.customers), path("customers/<int:pk>", v.customer_detail),
     path("trials", v.trials), path("trials/<int:pk>", v.trial_detail),
     path("cvc", v.cvc), path("weekly", v.weekly), path("weekly/<int:pk>/approve", v.weekly_approve),
-    path("issues", v.issues), path("issues/<int:pk>", v.issue_detail),
+    path("issues", v.issues), path("issues/<int:pk>", v.issue_detail), path("issues/<int:pk>/reassign", v.issue_reassign),
     path("visits", v.visits), path("redemptions", v.redemptions), path("redemptions/<int:pk>/void", v.redemption_void),
     path("dashboard", v.dashboard), path("referral-tree", v.referral_tree), path("export.csv", v.export_csv),
     path("audit", v.audit_log), path("import", v.import_excel), path("import/template", v.import_template),
     path("users/<int:pk>/reset", v.user_reset), path("allocations/<int:pk>/return", v.allocation_return),
     path("desk", v2.desk), path("desk/next", v2.desk_next), path("search", v2.search), path("dash", v2.dash),
-    path("list/customers", v2.customer_list), path("list/referrals", v2.referral_list), path("list/coaches", v2.coach_list),
+    path("list/customers", v2.customer_list), path("list/referrals", v2.referral_list), path("list/coaches", v2.coach_list), path("list/coupons", v2.coupon_list),
 ]
