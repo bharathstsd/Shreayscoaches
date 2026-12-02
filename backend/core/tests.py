@@ -635,3 +635,16 @@ class CleanDataTests(FlowBase):
         self._fill()
         call_command("clean_data", level="everything", dry_run=True, stdout=open("/dev/null", "w"))
         self.assertTrue(Customer.objects.exists())
+
+
+class KeepAdminTests(FlowBase):
+    def test_everything_with_one_admin(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        other = User.objects.create_user(username="second", password="x" * 10, role="ADMIN", mobile="9000000009")
+        keep = User.objects.filter(role="ADMIN").exclude(pk=other.pk).first()
+        with self.assertRaises(CommandError):
+            call_command("clean_data", level="everything", yes=True, keep_admin="nobody", stdout=open("/dev/null", "w"))
+        call_command("clean_data", level="everything", yes=True, keep_admin=keep.username, stdout=open("/dev/null", "w"))
+        self.assertEqual(list(User.objects.values_list("username", flat=True)), [keep.username])
+        self.assertEqual(Club.objects.count(), 0)
