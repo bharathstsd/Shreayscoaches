@@ -965,7 +965,10 @@ def customer_detail(request, pk):
     if "dob" in data:
         c.dob = _dob(data.get("dob"))
     if "coach" in data:
-        c.coach = coach_for(c.club, data.get("coach"), required=False)
+        new = coach_for(c.club, data.get("coach"), required=False)
+        if c.coach_id and (new.pk if new else None) != c.coach_id and not request.user.is_admin:
+            raise Rule("A coach is already assigned to this customer. Only the Super Admin can change it.")
+        c.coach = new
     c.updated_by = request.user
     c.save()
     audit(request, "edit", "customer", c, before=before, after=customer_json(c))

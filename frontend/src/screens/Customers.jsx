@@ -89,6 +89,7 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
   const coaches = useCoaches(ctx);
   const isNew = !customer;
   const mobileLocked = !!customer && (customer.stage !== "New" || (customer.coupons || []).length > 0);
+  const coachLocked = !!customer && !!customer.coach && !ctx.isAdmin;    // once assigned, only the Super Admin can change the coach
   const [f, setF] = useState(customer ? { name: customer.name, mobile: customer.mobile, coach: customer.coach || "", gender: customer.gender || "", dob: customer.dob || "", notes: customer.notes || "" }
     : { source: "WALKIN", name: "", mobile: "", coach: "", gender: "", dob: "", notes: "", ...SOURCE_FIELDS, day1: true });
   const [more, setMore] = useState(!!customer);
@@ -100,6 +101,7 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
   async function save(e) {
     e.preventDefault();
     const body = { ...f, coach: f.coach || null, club: ctx.club };
+    if (customer && String(f.coach || "") === String(customer.coach || "")) delete body.coach;   // unchanged: don't send it
     const r = await run(() => api(customer ? `customers/${customer.id}` : "customers", { method: customer ? "PATCH" : "POST", body, club: ctx.club }),
       (x) => x.message || x.warning || (customer ? "Customer saved." : `${x.name} added.`));
     if (r) onSaved(r);
@@ -137,10 +139,13 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
             </label>
           )}
         </fieldset>}
-        <Field label="Wellness coach" id="fc" as="select" value={f.coach} onChange={set("coach")}>
-          <option value="">{head ? `${head.name} · Head coach (default)` : "Not assigned yet"}</option>
-          {(coaches.data || []).filter((c) => c.is_active && !c.is_head).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </Field>
+        {coachLocked
+          ? <Field label="Wellness coach" id="fc" value={customer.coach_name || ""} disabled onChange={() => {}}
+              hint="Locked: once a coach is assigned, only the Super Admin can change it." />
+          : <Field label="Wellness coach" id="fc" as="select" value={f.coach} onChange={set("coach")}>
+              <option value="">{head ? `${head.name} · Head coach (default)` : "Not assigned yet"}</option>
+              {(coaches.data || []).filter((c) => c.is_active && (!c.is_head || String(c.id) === String(f.coach))).map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_head ? " · Head coach" : ""}</option>)}
+            </Field>}
         {!more ? <button type="button" className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => setMore(true)}>+ Gender, date of birth, notes</button> : <>
           <div className="btns">
             <Field label="Gender" id="fg" as="select" value={f.gender} onChange={set("gender")}><option value="">—</option><option>Female</option><option>Male</option><option>Other</option></Field>

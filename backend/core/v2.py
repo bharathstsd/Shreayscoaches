@@ -493,6 +493,17 @@ def _metrics(club_q, start, end):
     }
 
 
+def _via_coupon(club_q, start, end):
+    """Of the card numbers, how many came through a coupon (a friend who visited on someone's coupon, at any time)."""
+    friends = ReferralVisit.objects.filter(issue__isnull=False).values("visitor_id")
+    return {
+        "visits": _between(ReferralVisit.objects.filter(issue__isnull=False, **club_q), "created_at", start, end).count(),
+        "d2": _between(Redemption.objects.filter(is_void=False, day=2, visit__issue__isnull=False, **club_q), "created_at", start, end).count(),
+        "trials": _between(Trial.objects.filter(customer_id__in=friends, **club_q), "created_at", start, end).count(),
+        "cvc": _between(CvcMembership.objects.filter(customer_id__in=friends, **club_q), "created_at", start, end).count(),
+    }
+
+
 def _cohort(club_q, start, end):
     """Follow the coupons issued in the period: how far did their friends get? Each step <= the one before."""
     issues = _between(CouponIssue.objects.filter(**club_q), "created_at", start, end)
@@ -656,6 +667,7 @@ def dash(request):
     out = {
         "range": key, "start": d(start), "end": d(end), "scope": club.name if club else "All clubs",
         "kpis": now,
+        "via_coupon": _via_coupon(club_q, start, end),
         "deltas": {k: _delta(now[k], before[k]) for k in ("visits", "d2", "trials", "cvc")} if before else None,
         "spark": _spark(club_q, start, end),
         "funnel": _cohort(club_q, start, end),

@@ -809,3 +809,23 @@ class PastRecordsTests(FlowBase):
         self.assertTrue(r.data["created"], r.data)
         self.assertEqual(CouponIssue.objects.count(), 2)
         self.assertTrue(Customer.objects.get(mobile="9876500021").weekly_results.filter(award_approved=True).exists())
+
+
+class CoachLockAndDashTests(FlowBase):
+    def test_only_super_admin_changes_an_assigned_coach(self):
+        other = Coach.objects.create(club=self.a, name="Lakshmi", mobile="9885529796")
+        r = self.ow.patch(f"/api/customers/{self.ravi}", {"coach": other.id}, format="json")
+        self.assertIn("Only the Super Admin", r.data["error"])
+        self.assertEqual(self.ow.patch(f"/api/customers/{self.ravi}", {"coach": self.coach.id, "notes": "ok"}, format="json").status_code, 200)
+        r = self.ad.patch(f"/api/customers/{self.ravi}", {"coach": other.id}, format="json", HTTP_X_CLUB=str(self.a.id))
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(Customer.objects.get(pk=self.ravi).coach_id, other.id)
+
+    def test_cards_say_how_many_came_through_a_coupon(self):
+        t = self.ow.post("/api/trials", {"customer": self.ravi}, format="json").data
+        self.finish_trial(t["id"])
+        self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": timezone.localdate().isoformat()}, format="json")
+        r = self.ow.get("/api/dash?range=d30")
+        self.assertEqual(r.data["kpis"]["cvc"], 1)
+        self.assertEqual(r.data["via_coupon"]["cvc"], 0)        # a walk-in, not a coupon friend
+        self.assertEqual(r.data["funnel"][-1][1], 0)

@@ -453,6 +453,7 @@ td.clip{max-width:200px;overflow:hidden;text-overflow:ellipsis}
 .dx-kpi .l i{width:7px;height:7px;border-radius:2px}
 .dx-kpi .v{font:600 clamp(32px,4cqi,44px)/1 var(--display);color:var(--ink);font-variant-numeric:lining-nums tabular-nums}
 .dx-kpi .d{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;min-height:18px}
+.dx-kpi .via{display:block;font-size:12px;margin:-2px 0 4px}
 .dx-kpi .chg{font-weight:600;padding:1px 7px;border-radius:999px;background:var(--grey-soft)}
 .dx-kpi .chg.up{background:var(--mint);color:var(--emerald-2)}.dx-kpi .chg.down{background:var(--rose-soft);color:var(--rose)}
 .dx-kpi svg{width:calc(100% + 32px);margin:2px -16px 0;height:46px;display:block}

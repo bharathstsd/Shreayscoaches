@@ -75,7 +75,7 @@ export function FlowHero({ rows, period, dark = true, note }) {
           </div>
         ))}
       </div>
-      <p className="dx-note">{note || "Follows the coupons issued in this period. Each % is the share of the step before."}</p>
+      <p className="dx-note">{note || "Only friends who came on a coupon issued in this period. Each % is the share of the step before. The cards below count everyone, including walk-ins, members added directly and coupons from earlier."}</p>
     </section>
   );
 }
@@ -107,6 +107,7 @@ export function KpiTiles({ data, label }) {
           <div key={k} className="dx-kpi">
             <span className="l"><i style={{ background: col }} />{l}</span>
             <span className="v num">{fmt(data.kpis[k])}</span>
+            {data.via_coupon && data.kpis[k] > 0 && <span className="via muted">{fmt(data.via_coupon[k])} through a coupon · {fmt(Math.max(0, data.kpis[k] - data.via_coupon[k]))} other ways</span>}
             <span className="d">
               {data.range === "all" ? <span className="muted">Since launch</span>
                 : dl == null ? <span className="muted">No earlier data</span>
