@@ -121,6 +121,7 @@ class FlowTests(FlowBase):
         self.assertIn("Convert", self.issue(self.ow, self.ravi, 2, "CVC").data["error"])
         r = self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": timezone.localdate().isoformat()}, format="json")
         self.assertEqual(r.status_code, 201)
+        CouponIssue.objects.filter(customer_id=self.ravi).update(created_at=timezone.now() - timedelta(days=8))   # trial coupon is over a week old
         self.assertEqual(self.issue(self.ow, self.ravi, 2, "CVC").status_code, 201)
         self.assertIn("approved Best Results", self.issue(self.ow, self.ravi, 3, "WEEKLY").data["error"])
 
@@ -855,3 +856,19 @@ class TrialAfterComplimentaryTests(FlowBase):
         self.assertIn("from tomorrow", t["label"])
         r = self.ow.patch(f"/api/trials/{t['id']}", {"mark": 1}, format="json")
         self.assertIn("complimentary visit was today", r.data["error"])
+
+
+class OpenCouponTests(FlowBase):
+    def test_no_new_coupon_while_last_weeks_coupon_is_unused(self):
+        from datetime import timedelta
+        from .models import CouponIssue
+        self.assertEqual(self.issue(self.ow, self.ravi, 5).status_code, 201)
+        c = self.ow.get(f"/api/customers/{self.ravi}").data
+        self.assertTrue(c["open_coupon"])
+        self.assertTrue(all(p["locked"] for p in c["purposes"]))
+        self.finish_trial(Trial.objects.get(customer_id=self.ravi).id)
+        self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": timezone.localdate().isoformat()}, format="json")
+        r = self.issue(self.ow, self.ravi, 6, "CVC")
+        self.assertIn("no friend has used yet", r.data["error"])
+        CouponIssue.objects.filter(customer_id=self.ravi).update(created_at=timezone.now() - timedelta(days=8))
+        self.assertIsNone(self.ow.get(f"/api/customers/{self.ravi}").data["open_coupon"])

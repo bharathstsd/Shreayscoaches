@@ -24,7 +24,7 @@ from .auth import AdminOnly, NotSupervisor
 from .errors import Forbidden, Rule
 from .helpers import (trial_state, sync_head_coach, head_coach, club_owner, stage, parse_date, number, issue_status, audit, can_change, upline, clean_mobile, club_json, coach_for, coach_json, customer_for, customer_json, d,
                       get_scoped, issue_json, read_club, require_change, scoped, snapshot, text, trial_json, user_json,
-                      visit_json, write_club, person_name, hl_id)
+                      visit_json, write_club, person_name, hl_id, open_coupon, open_coupon_msg)
 from .models import (Allocation, AuditLog, Club, Coach, CouponIssue, CouponUnit, Customer, CvcMembership,
                      PasswordResetRequest, PrintBatch, Redemption, ReferralVisit, Trial, User, WeeklyResult, OFF_Q, USABLE_Q)
 
@@ -1206,6 +1206,9 @@ def issues(request):
         if not unit.switched_on:
             raise Rule(f"{unit.label()} can't be issued: {unit.off_reason}. Use another coupon.")
         q = _purpose_link(request, cust, purpose)
+        oc = open_coupon(cust)                 # checked after the purpose rules, which give the more exact reason
+        if oc:
+            raise Rule(open_coupon_msg(cust, oc))
         expires = timezone.localdate() + timedelta(days=unit.batch.valid_days)
         issue = CouponIssue.objects.create(unit=unit, customer=cust, club=club, purpose=purpose, coach=coach, created_by=request.user,
                                            expires_on=expires, **q)
@@ -1263,6 +1266,9 @@ def issue_reassign(request, pk):
             raise Rule("Choose a customer from this club.")
         if cust.pk == i.customer_id and purpose == i.purpose:
             raise Rule(f"{i.unit.label()} is already with {cust.name}.")
+        oc = open_coupon(cust, exclude=i.pk)
+        if oc:
+            raise Rule(open_coupon_msg(cust, oc))
         before = issue_json(i)
         old_name = i.customer.name
         # free the old link first, so the same customer can switch purpose

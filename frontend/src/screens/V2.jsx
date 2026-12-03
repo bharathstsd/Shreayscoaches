@@ -561,6 +561,7 @@ export function IssueFlow({ ctx, d, reset, preset, want, reassign, onCancel, onF
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <span className="lbl">Coupon is for</span>
+        {cust && cust.open_coupon && <div className="alert bad"><b>No new coupon yet.</b> {cust.open_coupon.message}</div>}
         <div className="pick">{purposes.map((p) => (
           <button key={p.key} className={purpose === p.key ? "on" : ""} disabled={p.locked} onClick={() => setPurpose(p.key)}><span className="t"><b>{p.label}</b><i>{p.key === "TRIAL" ? "Starts the trial · once per mobile number, ever" : p.hint}</i></span><span className={"pill " + (p.locked ? "grey" : purpose === p.key ? "gold" : "good")}>{purpose === p.key && !p.locked ? "Selected" : p.state}</span></button>
         ))}</div>

@@ -124,7 +124,25 @@ export function Sheet({ title, onClose, children, wide }) {
 }
 
 export const Empty = ({ children }) => <div className="empty">{children}</div>;
-export const Loading = () => <div className="empty"><span className="spin" /></div>;
+// Page loading: shimmering placeholder cards instead of a bare spinner.
+export const Loading = ({ small }) => small ? <div className="empty"><span className="spin" /></div> : (
+  <div className="skel" aria-busy="true" aria-label="Loading">
+    <div className="skel-row"><span className="sk sk-a" /><span className="sk sk-b" /></div>
+    <div className="skel-grid">{[0, 1, 2, 3].map((i) => <span key={i} className="sk sk-card" style={{ animationDelay: i * 0.08 + "s" }} />)}</div>
+    <span className="sk sk-wide" />
+  </div>
+);
+
+// First open of the app: the logo with gold ripples spreading out.
+export const Splash = () => (
+  <div className="splash" aria-busy="true" aria-label="Loading">
+    <div className="splash-mark">
+      <span className="rip" /><span className="rip" /><span className="rip" />
+      <img src="/logo.png" alt="" width="84" height="84" />
+    </div>
+    <p className="splash-word">SHREYAS</p>
+  </div>
+);
 
 // ---- toast ----
 const ToastCtx = createContext(() => {});

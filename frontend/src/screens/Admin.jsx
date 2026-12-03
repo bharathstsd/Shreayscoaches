@@ -318,9 +318,11 @@ export function CouponNumbers({ ctx, init }) {
   const [dq, setDq] = useState(f.q);
   const [moving, setMoving] = useState(null);
   const [bulk, setBulk] = useState(null);
+  const [sel, setSel] = useState(() => new Set());          // ticked coupon numbers (unit ids)
   const [run, busy] = useAction();
   useEffect(() => { const t = setTimeout(() => setDq(f.q.trim()), 250); return () => clearTimeout(t); }, [f.q]);
   useEffect(() => { setPage(1); }, [f.batch, f.club, f.status, dq, sort, size]);
+  useEffect(() => { setSel(new Set()); }, [f.batch, f.club, f.status, dq, sort, size, page]);
   const qstr = Object.entries({ ...f, q: dq, sort, page, size }).filter(([, v]) => v !== "" && v != null).map(([x, v]) => `${x}=${encodeURIComponent(v)}`).join("&");
   const { data, error, reload } = useLoad(`list/coupons?${qstr}`);
   const set = (x, v) => setF((o) => ({ ...o, [x]: v }));
@@ -335,6 +337,18 @@ export function CouponNumbers({ ctx, init }) {
     if (on && !offOnlyHere(r)) return;                                           // the batch / range switch decides
     const x = await run(() => api("units/switch", { method: "POST", body: { units: [r.unit], active: on } }), (y) => y.message);
     if (x) reload();
+  }
+  const selectable = (r) => canSwitch(r) && (r.status !== "Deactivated" || offOnlyHere(r));
+  const pageSel = data ? data.results.filter(selectable) : [];
+  const allOn = pageSel.length > 0 && pageSel.every((r) => sel.has(r.unit));
+  const tick = (r) => setSel((o) => { const n = new Set(o); if (n.has(r.unit)) n.delete(r.unit); else n.add(r.unit); return n; });
+  const tickAll = () => setSel(allOn ? new Set() : new Set(pageSel.map((r) => r.unit)));
+  const picked = data ? data.results.filter((r) => sel.has(r.unit)) : [];
+  const nOff = picked.filter((r) => r.status === "Deactivated").length, nOn = picked.length - nOff;
+  async function bulkFlip(active) {
+    const units = picked.filter((r) => (r.status === "Deactivated") === active).map((r) => r.unit);
+    const x = await run(() => api("units/switch", { method: "POST", body: { units, active } }), (y) => y.message);
+    if (x) { setSel(new Set()); reload(); }
   }
   const switchBtn = (r, wide) => canSwitch(r) && (r.status !== "Deactivated" || offOnlyHere(r))
     ? <button className="chip" style={wide ? { width: "100%" } : null} disabled={busy} onClick={() => flip(r)}>{r.status === "Deactivated" ? "Activate" : "Deactivate"}</button>
@@ -360,11 +374,13 @@ export function CouponNumbers({ ctx, init }) {
       <section className="panel">
         {error ? <p className="err">{error}</p> : !data ? <Loading /> : data.results.length === 0 ? <div className="empty"><b>No coupons match</b></div> : <>
           <div className="tw tblonly"><table><thead><tr>
+            {ctx.isAdmin && <th className="tick"><input type="checkbox" aria-label="Select all on this page" checked={allOn} disabled={!pageSel.length} onChange={tickAll} /></th>}
             <SortTh label="Coupon" k="number" desc="-number" sort={sort} setSort={setSort} /><th>Status</th><SortTh label="Club" k="club" sort={sort} setSort={setSort} />
             <SortTh label="Given to" k="holder" sort={sort} setSort={setSort} /><SortTh label="Issued" k="issued" sort={sort} setSort={setSort} r />
             <SortTh label="Expires" k="expires" sort={sort} setSort={setSort} r /><th>Friend</th><th />
           </tr></thead><tbody>
-            {data.results.map((r) => <tr key={r.unit}>
+            {data.results.map((r) => <tr key={r.unit} className={sel.has(r.unit) ? "picked" : ""}>
+              {ctx.isAdmin && <td className="tick">{selectable(r) && <input type="checkbox" aria-label={`Select ${r.batch} #${r.number}`} checked={sel.has(r.unit)} onChange={() => tick(r)} />}</td>}
               <td className="num" style={{ whiteSpace: "nowrap" }}><span className="cdot" style={{ background: r.color }} />{r.batch} <b>#{r.number}</b></td>
               <td><span className={"pill " + (CSTATUS_PILL[r.status] || "grey")}>{r.status}</span></td>
               <td>{r.club || <span className="muted">—</span>}</td>
@@ -376,7 +392,8 @@ export function CouponNumbers({ ctx, init }) {
             </tr>)}
           </tbody></table></div>
           <div className="cards">{data.results.map((r) => (
-            <div key={r.unit} className="pc" style={{ cursor: "default", flexWrap: "wrap" }}>
+            <div key={r.unit} className={"pc" + (sel.has(r.unit) ? " picked" : "")} style={{ cursor: "default", flexWrap: "wrap" }}>
+              {ctx.isAdmin && selectable(r) && <input type="checkbox" className="pc-ck" aria-label={`Select ${r.batch} #${r.number}`} checked={sel.has(r.unit)} onChange={() => tick(r)} />}
               <span className="t"><b><span className="cdot" style={{ background: r.color }} />{r.batch} #{r.number}</b>
                 <i>{r.holder ? `${r.holder}${r.club ? " · " + r.club : ""}` : r.club || "Not given to a club yet"}</i>
                 {(r.expires_on || r.friend) && <i>{r.friend ? `Friend: ${r.friend}` : `Expires ${ds(r.expires_on)}`}</i>}</span>
@@ -387,6 +404,14 @@ export function CouponNumbers({ ctx, init }) {
           <Pager data={data} page={page} setPage={setPage} size={size} setSize={setSize} sizes={[25, 50, 100, 200]} />
         </>}
       </section>
+      {sel.size > 0 && (
+        <div className="selbar" role="region" aria-label="Selected coupons">
+          <b>{sel.size} selected</b>
+          {nOn > 0 && <button className="btn danger sm" disabled={busy} onClick={() => bulkFlip(false)}>Deactivate {nOn}</button>}
+          {nOff > 0 && <button className="btn sm" disabled={busy} onClick={() => bulkFlip(true)}>Activate {nOff}</button>}
+          <button className="linkbtn" onClick={() => setSel(new Set())}>Clear</button>
+        </div>
+      )}
       {bulk && (
         <Sheet title={bulk.active ? "Activate coupon numbers" : "Deactivate coupon numbers"} onClose={() => setBulk(null)}>
           <form onSubmit={async (e) => { e.preventDefault(); const x = await run(() => api("units/switch", { method: "POST", body: bulk }), (y) => y.message); if (x) { setBulk(null); reload(); } }}

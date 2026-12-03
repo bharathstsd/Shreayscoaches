@@ -204,6 +204,8 @@ export function Customer({ ctx, arg }) {
       }, alt: ["Only mark check-up done", async () => { if (await post("weekly", { customer: c.id }, `Check-up done for ${c.name}.`)) reload(); }] }
     : { title: "Weekly check-up", btn: "Mark check-up done", fn: async () => { if (await post("weekly", { customer: c.id }, `Check-up done for ${c.name}. The Club Owner can now give the weekly coupon.`)) reload(); }, alt: ["Weekly results", () => ctx.go("weekly")] };
 
+  // an unused coupon from this week: no new coupon until a friend uses it or the week is over
+  if (c.open_coupon && next && next.btn && /coupon/i.test(next.btn)) next = { ...next, btn: null, sub: c.open_coupon.message, blocked: true };
   const source = c.source === "COUPON" && v ? <>Came with {v.inviter}'s coupon <CouponNo v={v} /></> : c.source === "EXTERNAL" ? `Referred by ${c.referrer_name}${c.source_note ? " (" + c.source_note + ")" : ""}, not in the app` : c.source === "OTHER" ? `Other${c.source_note ? ": " + c.source_note : ""}` : "Walk-in";
   const events = [
     { at: c.created_at || null, title: "Added", sub: source },
@@ -228,7 +230,7 @@ export function Customer({ ctx, arg }) {
           {next && next.trial && <TrialCard ctx={ctx} t={t} onChange={reload} bare />}
           {next && !next.trial && <>
             <b style={{ fontSize: 17 }}>{next.title}</b>
-            {next.sub && <p className="muted" style={{ margin: 0 }}>{next.sub}</p>}
+            {next.sub && <p className={next.blocked ? "alert bad" : "muted"} style={{ margin: 0 }}>{next.sub}</p>}
             {next.btn && <button className="btn" disabled={busy} onClick={next.fn}>{next.btn}</button>}
             {next.alt && <button className="linkbtn" onClick={next.alt[1]}>{next.alt[0]}</button>}
           </>}

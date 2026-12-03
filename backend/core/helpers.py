@@ -265,6 +265,24 @@ def coach_json(c):
             "upline_name": c.upline_name, "upline_mobile": c.upline_mobile, "upline_herbalife_id": c.upline_herbalife_id}
 
 
+OPEN_COUPON_DAYS = 7
+
+
+def open_coupon(c, exclude=None):
+    """A coupon this customer got in the last 7 days that no friend has used yet. While one exists they get no new coupon."""
+    since = timezone.now() - timedelta(days=OPEN_COUPON_DAYS)
+    qs = c.issues.filter(visit__isnull=True, created_at__gte=since).select_related("unit__batch").order_by("-created_at")
+    if exclude:
+        qs = qs.exclude(pk=exclude)
+    return qs.first()
+
+
+def open_coupon_msg(c, i):
+    until = timezone.localtime(i.created_at).date() + timedelta(days=OPEN_COUPON_DAYS)
+    return (f"{c.name} already has coupon {i.unit.label()} ({i.get_purpose_display()}, given {timezone.localtime(i.created_at):%d %b}) "
+            f"that no friend has used yet. A new coupon can be given once a friend uses it, or from {until:%d %b}.")
+
+
 def eligibility(c):
     """What a customer can get a coupon for, in SRS order: trial → CVC → weekly award."""
     trial = getattr(c, "trial", None) if hasattr(c, "trial") else None
@@ -293,6 +311,10 @@ def eligibility(c):
         w = ("Award approved", False)
     else:
         w = ("Needs approved award", True)
+    oc = open_coupon(c)
+    if oc:                                   # an unused coupon from this week blocks every new coupon
+        lock = (f"Unused {oc.unit.label()}", True)
+        t, v, w = (lock if not x[1] else x for x in (t, v, w))
     return [
         {"key": "TRIAL", "label": "3 Days Trial", "hint": "Once per person, across all clubs", "state": t[0], "locked": t[1]},
         {"key": "CVC", "label": "CVC Membership", "hint": "After the trial is completed", "state": v[0], "locked": v[1]},
@@ -338,6 +360,9 @@ def customer_json(c, full=False):
         out["trial"] = trial_json(trial) if trial else None
         out["cvc"] = {"id": c.cvc.id, "start_date": d(c.cvc.start_date)} if hasattr(c, "cvc") else None
         out["purposes"] = eligibility(c)
+        oc = open_coupon(c)
+        out["open_coupon"] = {"coupon": oc.unit.label(), "color": oc.unit.batch.color, "purpose": oc.get_purpose_display(),
+                              "message": open_coupon_msg(c, oc)} if oc else None
         out["coupons"] = [issue_json(i) for i in c.issues.select_related("unit__batch", "coach").all()]
     return out
 

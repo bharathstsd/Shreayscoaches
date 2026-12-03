@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { api, hasToken, setToken, setUnauthorizedHandler } from "./api";
-import { Icon, LangSwitch, Loading, ToastProvider } from "./ui";
+import { Icon, LangSwitch, Loading, Splash, ToastProvider } from "./ui";
 import { ChangePassword, Login } from "./screens/Auth";
 import { Allocate, AuditLog, ClubDetail, Clubs, Coupons, ImportExcel, Resets } from "./screens/Admin";
 import { Customer } from "./screens/Customers";
@@ -102,10 +102,17 @@ function Shell() {
     try { sessionStorage.setItem("guide.seen." + (user && user.id), "1"); } catch { /* storage off */ }
     if (dontShow) setUser((u) => ({ ...u, hide_guide: true }));
   }, [user]);
-  const go = useCallback((name, arg) => { window.location.hash = name + (arg != null && arg !== "" ? "/" + encodeURIComponent(arg) : ""); const m = document.querySelector(".main"); if (m) m.scrollTop = 0; }, []);
+  const go = useCallback((name, arg) => {
+    const h = name + (arg != null && arg !== "" ? "/" + encodeURIComponent(arg) : "");
+    window.location.hash = h;
+  }, []);
+  useLayoutEffect(() => {        // every page switch starts at the top, after the new page is on screen
+    const m = document.querySelector(".main"); if (m) m.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }, [route.name, route.arg]);
   const back = useCallback(() => { if (window.history.length > 1) window.history.back(); else go(""); }, [go]);
 
-  if (booting) return <div className="app"><Loading /></div>;
+  if (booting) return <div className="app"><Splash /></div>;
   if (bootErr && !user) return (
     <div className="app"><PwaBar loggedIn={false} /><div className="offline-screen">
       <img src="/logo.png" alt="" width="72" height="72" />
@@ -219,7 +226,9 @@ function Shell() {
               <p className="eyebrow">{inClub ? clubName : "Admin console"}</p><h1 className="pg">{pages[name][0]}</h1>
             </div></div>
           )}
-          <Page ctx={ctx} arg={route.arg} key={name + (route.arg || "") + curWs} user={user} onDone={() => back()} />
+          <div className="page-in" key={name + (route.arg || "") + curWs}>
+            <Page ctx={ctx} arg={route.arg} user={user} onDone={() => back()} />
+          </div>
         </div></main>
       </div>
       <nav className="tabs" aria-label="Main">{navBtns(tabs)}</nav>
