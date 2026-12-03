@@ -154,17 +154,17 @@ function Shell() {
   const [, Page] = pages[name];
 
   const nav = inClub
-    ? [["home", "Home", "home"], ["customers", "Customers", "users"], ["referrals", "Referrals", "ref"],
+    ? [["home", "Home", "home"], ["desk", "Coupon desk", "desk"], ["customers", "Customers", "users"], ["referrals", "Referrals", "ref"],
        ["trials", "Programs", "trial"], ["coaches", "Coaches", "coach"]]
     : [["overview", "Overview", "home"], ["clubs", "Clubs", "clubs"], ["coupons", "Coupons", "coupon"], ["users", "Users", "users"], ["resets", "Resets", "key"],
        ["import", "Import", "upload"], ["audit", "Activity", "log"]];
   const sideMore = inClub ? (role !== "SUPERVISOR" ? [["tree", "Referral trees", "tree"], ["past", "Past records", "history"]] : []) : [];
-  const tabs = inClub ? [...nav.filter((n) => n[0] !== "coaches"), ["more", "More", "grid"]]
+  const tabs = inClub ? [...nav.filter((n) => n[0] !== "coaches" && n[0] !== "desk"), ["more", "More", "grid"]]   // phone: desk is on Home
     : [...nav.filter((n) => ["overview", "clubs", "coupons", "users"].includes(n[0])), ["more", "More", "grid"]];
-  const rootOf = { club: "clubs", allocate: "coupons", customer: "customers", cvc: "trials", weekly: "trials", desk: "home", password: "" };
+  const rootOf = { club: "clubs", allocate: "coupons", customer: "customers", cvc: "trials", weekly: "trials", password: "" };
   const active = rootOf[name] !== undefined ? rootOf[name] : name;
-  const inTabs = tabs.some((n) => n[0] === active);
-  const isOn = (k, list) => active === k || (list === tabs && k === "more" && !inTabs && active !== "");
+  const inTabs = tabs.some((n) => n[0] === active) || active === "desk";
+  const isOn = (k, list) => active === k || (list === tabs && active === "desk" && k === "home") || (list === tabs && k === "more" && !inTabs && active !== "");
   const navBtns = (list) => list.map(([k, label, ic]) => (
     <button key={k} data-tour={"nav-" + k} className={"navb" + (isOn(k, list) ? " on" : "")} onClick={() => go(k)}>
       <Icon name={ic} size={20} /><span>{label}</span>

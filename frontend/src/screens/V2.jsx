@@ -264,10 +264,32 @@ function TodayPanel({ ctx, t }) {
 
 // ------------------------------------------------------------------ Coupon desk
 export function DeskPage({ ctx, arg }) {
+  const [tick, setTick] = useState(0);
   return (<>
     <div><p className="eyebrow">{ctx.clubName}</p><h1 className="pg">Coupon desk</h1></div>
-    <Desk ctx={ctx} initial={arg} big />
+    <Desk ctx={ctx} initial={arg} big onChange={() => setTick((t) => t + 1)} />
+    <DeskRecent ctx={ctx} key={tick} />
   </>);
+}
+
+// The last coupons given out here, so the desk page isn't empty and you can jump to a holder.
+function DeskRecent({ ctx }) {
+  const { data } = useLoad("issues", { club: ctx.club });
+  if (!data) return <Loading small />;
+  const rows = data.slice(0, 8);
+  return (
+    <section className="card desk-recent">
+      <div className="dr-h"><p className="lbl">Recently given at this desk</p><button className="linkbtn" onClick={() => ctx.go("referrals")}>All referrals</button></div>
+      {rows.length === 0 ? <p className="muted" style={{ margin: 0 }}>No coupons given yet. Type the number on a coupon above to give the first one.</p> : (
+        <div className="dr-list">{rows.map((i) => (
+          <button key={i.id} className="dr-row" onClick={() => ctx.go("customer", i.customer)}>
+            <span className="cpn-num" style={{ "--bc": i.color || "#B48A2C" }}>{i.coupon}</span>
+            <span className="dr-t"><b>{i.customer_name}</b><i>{i.purpose_label} · {fmtDate(i.issued_at)}</i></span>
+            <span className={"pill " + (i.status === "Day 2 done" ? "good" : i.status === "Expired" ? "bad" : i.status === "Waiting" ? "grey" : "gold")}>{i.status === "Waiting" ? "Waiting for friend" : i.status}</span>
+          </button>))}</div>
+      )}
+    </section>
+  );
 }
 
 function Desk({ ctx, initial, onChange }) {

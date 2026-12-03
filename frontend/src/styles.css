@@ -762,3 +762,14 @@ td.acts-cell .chip{margin-left:4px;padding:5px 10px;font-size:12.5px;min-height:
 .selbar .linkbtn{color:#fff}
 @media (max-width:760px){.selbar{bottom:calc(84px + env(safe-area-inset-bottom,0px));border-radius:16px}}
 
+
+/* coupon desk page: recent coupons */
+.desk-recent{display:flex;flex-direction:column;gap:10px}
+.dr-h{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.dr-list{display:flex;flex-direction:column}
+.dr-row{display:flex;align-items:center;gap:12px;padding:10px 6px;border:0;border-bottom:1px solid var(--line-2);background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:8px;transition:background .15s}
+.dr-row:last-child{border-bottom:0}
+.dr-row:hover{background:var(--ivory)}
+.dr-row .cpn-num{flex:none;font-size:12.5px;min-width:136px;text-align:center}
+.dr-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.dr-t b{font-weight:600}.dr-t i{font-style:normal;font-size:12.5px;color:var(--muted)}
