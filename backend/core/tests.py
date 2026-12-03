@@ -829,3 +829,15 @@ class CoachLockAndDashTests(FlowBase):
         self.assertEqual(r.data["kpis"]["cvc"], 1)
         self.assertEqual(r.data["via_coupon"]["cvc"], 0)        # a walk-in, not a coupon friend
         self.assertEqual(r.data["funnel"][-1][1], 0)
+
+
+class DisabledClubRangeTests(FlowBase):
+    def test_disabled_club_gets_no_more_coupons(self):
+        a = Allocation.objects.get(club=self.a)
+        Club.objects.filter(pk=self.a.pk).update(is_active=False)
+        self.assertIn("Disabled clubs", self.alloc(self.ad, self.b["id"], self.a, 60, 70).data["error"])
+        r = self.ad.patch(f"/api/allocations/{a.id}", {"start": 1, "end": 60}, format="json")
+        self.assertIn("is disabled", r.data["error"])
+        self.assertEqual(self.ad.patch(f"/api/allocations/{a.id}", {"start": 1, "end": 40}, format="json").status_code, 200)   # taking back is fine
+        self.ad.patch(f"/api/allocations/{a.id}", {"is_active": False}, format="json")
+        self.assertIn("Enable the club", self.ad.patch(f"/api/allocations/{a.id}", {"is_active": True}, format="json").data["error"])

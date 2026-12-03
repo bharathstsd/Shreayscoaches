@@ -671,7 +671,7 @@ def allocations(request):
         issued = dict(CouponUnit.objects.filter(status="ISSUED", allocation__isnull=False).values_list("allocation").annotate(n=Count("id")))
         return Response([{"id": a.id, "batch": a.batch.code, "batch_id": a.batch_id, "color": a.batch.color, "club": a.club.name, "club_id": a.club_id, "start": a.start_number,
                           "end": a.end_number, "quantity": a.end_number - a.start_number + 1, "unused": unused.get(a.id, 0), "off": off.get(a.id, 0),
-                          "issued": issued.get(a.id, 0), "is_active": a.is_active, "batch_active": a.batch.is_active,
+                          "issued": issued.get(a.id, 0), "is_active": a.is_active, "batch_active": a.batch.is_active, "club_active": a.club.is_active,
                           "batch_start": a.batch.start_number, "batch_end": a.batch.end_number, "remarks": a.remarks,
                           "date": d(a.created_at)} for a in qs])
     if not request.user.is_admin:
@@ -752,6 +752,8 @@ def allocation_detail(request, pk):
                 raise Rule(f"#{gone.number} has already been issued, so it must stay in this range. Keep From / To around the issued coupons.")
             # numbers joining the range must be free (not with any club)
             joining = CouponUnit.objects.select_for_update(of=("self",)).filter(batch=b, number__gte=s, number__lte=e).exclude(allocation=a)
+            if not a.club.is_active and joining.exists():
+                raise Rule(f"{a.club.name} is disabled, so it can't get more coupons. You can only take numbers back.")
             clash = joining.exclude(status="FREE").select_related("club").order_by("number").first()
             if clash:
                 owner = clash.club.name if clash.club_id else "another range"
@@ -761,6 +763,8 @@ def allocation_detail(request, pk):
             a.start_number, a.end_number = s, e
             msgs.append(f"Range is now #{s} – #{e}" + (f" · {n_in} added" if n_in else "") + (f" · {n_out} taken back" if n_out else "") + ".")
         if "is_active" in data:
+            if data.get("is_active") and not a.is_active and not a.club.is_active:
+                raise Rule(f"{a.club.name} is disabled. Enable the club first, then activate this range.")
             a.is_active = bool(data.get("is_active"))
             if a.is_active != before["is_active"]:
                 msgs.append(f"#{a.start_number} – #{a.end_number} at {a.club.name} is active again." if a.is_active else

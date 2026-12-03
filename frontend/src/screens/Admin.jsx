@@ -413,11 +413,11 @@ function BatchesAndRanges({ ctx, see }) {
                   <SortTh label="Club" k="club" desc="-club" sort={rsort} setSort={setRsort} /><SortTh label="Batch" k="batch" desc="-batch" sort={rsort} setSort={setRsort} />
                   <SortTh label="Numbers" k="numbers" desc="-numbers" sort={rsort} setSort={setRsort} /><SortTh label="Unused" k="-unused" desc="unused" sort={rsort} setSort={setRsort} r /><th style={{ textAlign: "right" }} />
                 </tr></thead><tbody>
-                  {rows.map((x) => <tr key={x.id} className={x.is_active && x.batch_active ? "" : "rowoff"}>
+                  {rows.map((x) => <tr key={x.id} className={x.is_active && x.batch_active && x.club_active !== false ? "" : "rowoff"}>
                     <td><button className="linkbtn" onClick={() => see({ club: String(x.club_id) })}>{x.club}</button></td>
                     <td style={{ whiteSpace: "nowrap" }}><span className="cdot" style={{ background: x.color }} /><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id) })}>{x.batch}</button></td>
                     <td className="num"><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id), club: String(x.club_id), q: `${x.start}-${x.end}` })}>#{x.start} – #{x.end}</button>
-                      {!x.is_active ? <div><span className="pill bad">Deactivated</span></div> : !x.batch_active ? <div><span className="pill bad">Batch deactivated</span></div> : null}</td>
+                      {x.club_active === false ? <div><span className="pill bad">Club disabled</span></div> : null}{!x.is_active ? <div><span className="pill bad">Deactivated</span></div> : !x.batch_active ? <div><span className="pill bad">Batch deactivated</span></div> : null}</td>
                     <td className="r num">{x.unused} of {x.quantity}{x.off > 0 && <div className="muted sm">{x.off} deactivated</div>}</td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><button className="chip" onClick={() => setEditing({ ...x, s: String(x.start), e: String(x.end) })}>Edit</button>{x.unused > 0 && <> <button className="chip" onClick={() => setTaking(x)}>Take back</button></>}</td></tr>)}
                 </tbody></table></div>
@@ -469,9 +469,10 @@ function RangeEdit({ x, setX, busy, run, done, all }) {
     if (clash) msg = `#${Math.max(ns, clash.start)} – #${Math.min(ne, clash.end)} already belong to ${clash.club}.`;
     else if (ns === x.start && ne === x.end) msg = "No change to the numbers.";
     else {
-      const add = Math.max(0, x.start - ns) + Math.max(0, ne - x.end), cut = Math.max(0, ns - x.start) + Math.max(0, x.end - ne);
-      msg = `${x.club} will have ${x.batch} #${ns} – #${ne} (${ne - ns + 1} coupons)` + (add ? ` · ${add} added` : "") + (cut ? ` · ${cut} taken back` : "") + ".";
-      ok = true;
+      let add = Math.max(0, x.start - ns) + Math.max(0, ne - x.end), cut = Math.max(0, ns - x.start) + Math.max(0, x.end - ne);
+      if (add && x.club_active === false) { msg = `${x.club} is disabled, so it can't get more coupons. You can only take numbers back.`; add = -1; }
+      else msg = `${x.club} will have ${x.batch} #${ns} – #${ne} (${ne - ns + 1} coupons)` + (add ? ` · ${add} added` : "") + (cut ? ` · ${cut} taken back` : "") + ".";
+      ok = add >= 0;
     }
   }
   const save = async (body, m) => { if (await run(() => api(`allocations/${x.id}`, { method: "PATCH", body }), (y) => y.message || m)) done(); };
@@ -485,6 +486,7 @@ function RangeEdit({ x, setX, busy, run, done, all }) {
       <p className="lbl" style={{ margin: 0 }}>Switch this range</p>
       <p className="muted" style={{ margin: 0 }}>{x.is_active ? "Deactivating stops its unused coupons from being issued and leaves them out of the club's stock. Coupons already given out keep working." : "This range is deactivated. Activate it to let the club issue its coupons again."}</p>
       {x.is_active ? <button className="btn danger" disabled={busy} onClick={() => save({ is_active: false })}>Deactivate range</button>
+        : x.club_active === false ? <p className="banner bad" style={{ margin: 0 }}>{x.club} is disabled. Enable the club first, then activate this range.</p>
         : <button className="btn ghost" disabled={busy} onClick={() => save({ is_active: true })}>Activate range</button>}
     </Sheet>
   );
