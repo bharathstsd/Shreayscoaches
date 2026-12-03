@@ -46,7 +46,7 @@ function Dates({ ctx }) {
           <label className="sinp" htmlFor="pq"><Icon name="search" size={18} /><input id="pq" placeholder="Search name or mobile" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" /></label>
         </div>
         <div className="fchips" role="group" aria-label="Show">
-          {[["all", "Everyone"], ["visits", "Complimentary visits"], ["trials", "Trials"], ["missing", "Days not filled in"]].map(([k, l]) => (
+          {[["all", "Everyone"], ["coupon", "Came on a coupon"], ["referrers", "Referred friends"], ["visits", "Complimentary visits"], ["trials", "Trials"], ["missing", "Days not filled in"]].map(([k, l]) => (
             <button key={k} className={"chip" + (show === k ? " on" : "")} onClick={() => setShow(k)}>{l}</button>))}
         </div>
       </section>
@@ -78,6 +78,7 @@ function DateCard({ ctx, r, onSaved }) {
   else if ((f.t2 && !f.t1) || (f.t3 && !f.t2)) warn = "Fill trial days in order: Day 1, then Day 2, then Day 3.";
   else if ([f.t1, f.t2, f.t3].filter(Boolean).some((x, i, a) => i && x <= a[i - 1])) warn = "Each trial day must be on a later date than the one before.";
   else if (f.t1 && f.trial_start && f.t1 < f.trial_start) warn = "Trial Day 1 can't be before the trial start date.";
+  else if (f.t1 && (f.d2 || f.d1) && f.t1 <= (f.d2 || f.d1) && ["t1", "d1", "d2"].some((k) => f[k] !== start[k])) warn = `Trial Day 1 must be after the complimentary visit (${short(f.d2 || f.d1)}).`;
   async function save() {
     const body = Object.fromEntries(changed.map((k) => [k, f[k]]));
     const x = await run(() => api(`past/dates/${r.id}`, { method: "POST", body, club: ctx.club }), (y) => y.message);
@@ -85,7 +86,7 @@ function DateCard({ ctx, r, onSaved }) {
   }
   const D = (k, label, extra = {}) => (
     <label className="f pd" htmlFor={`${k}-${r.id}`}>{label}
-      <input className={"inp" + (f[k] !== start[k] ? " chg" : "")} id={`${k}-${r.id}`} type="date" value={f[k]} max={max} onChange={set(k)} {...extra} />
+      <input className={"inp" + (f[k] ? " has" : "") + (f[k] !== start[k] ? " chg" : "")} id={`${k}-${r.id}`} type="date" value={f[k]} max={max} onChange={set(k)} {...extra} />
     </label>);
   const locked = r.trial?.locked;
   return (
@@ -95,8 +96,15 @@ function DateCard({ ctx, r, onSaved }) {
         <span className="muted num">{r.mobile.replace(/(\d{5})(\d{5})/, "$1 $2")}</span>
         {r.cvc_start && <span className="pill good">CVC since {short(r.cvc_start)}</span>}
       </div>
+      {(r.visit?.coupon || r.referred > 0 || r.coupons_given > 0) && (
+        <div className="past-tags">
+          {r.visit?.coupon && <span className="cpn-tag" style={{ "--bc": r.visit.color || "#B48A2C" }}><Icon name="coupon" size={14} /><span>Came on coupon <b>{r.visit.coupon}</b>{r.visit.by ? <> · from {r.visit.by}</> : null}</span></span>}
+          {r.referred > 0 ? <span className="ref-tag"><Icon name="ref" size={14} /><span>Referred {r.referred} friend{r.referred > 1 ? "s" : ""}</span></span>
+            : r.coupons_given > 0 ? <span className="pill grey">Gave {r.coupons_given} coupon{r.coupons_given > 1 ? "s" : ""}, no friend yet</span> : null}
+        </div>
+      )}
       <div className="past-sec">
-        <p className="lbl">{r.visit ? (r.visit.complimentary ? "Complimentary visit (referred)" : `Complimentary visit · coupon ${r.visit.coupon}`) : "Complimentary visit"}</p>
+        <p className="lbl">{r.visit ? (r.visit.complimentary ? "Complimentary visit (referred, no coupon)" : <>Complimentary visit · <span className="cpn-num" style={{ "--bc": r.visit.color || "#B48A2C" }}>{r.visit.coupon}</span></>) : "Complimentary visit"}</p>
         {r.visit ? <>
           {r.visit.issued && <p className="muted sm" style={{ margin: 0 }}>Coupon given on {short(r.visit.issued)}</p>}
           <div className="pd-row">{D("d1", "Day 1", { min: r.visit.issued || undefined })}{D("d2", "Day 2", { min: f.d1 || undefined })}</div>

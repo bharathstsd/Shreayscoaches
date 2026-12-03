@@ -1031,6 +1031,8 @@ def trial_detail(request, pk):
         if n != st["next_day"]:
             raise Rule(f"Mark Day {st['next_day']} next." if st["next_day"] else "All 3 days are already marked.")
         if not st["can_mark"]:
+            if n == 1 and st.get("comp_today"):
+                raise Rule("The complimentary visit was today, so trial Day 1 can be marked from tomorrow.")
             raise Rule(f"Day {n} can be marked from tomorrow. Each trial day must be on a different date.")
         setattr(t, f"day{n}", True)
         setattr(t, f"day{n}_at", now)

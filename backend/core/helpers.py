@@ -325,7 +325,7 @@ def customer_json(c, full=False):
         if v:
             days = {r.day: r for r in v.redemptions.all() if not r.is_void}
             d1 = timezone.localtime(days[1].created_at).date() if 1 in days else None
-            out["visit"] = {"id": v.id, "complimentary": v.is_complimentary, "coupon": v.coupon_label(),
+            out["visit"] = {"id": v.id, "complimentary": v.is_complimentary, "coupon": v.coupon_label(), "color": v.issue.unit.batch.color if v.issue_id else None,
                             "coupon_number": v.issue.unit.number if v.issue_id else None, "inviter": v.inviter_name,
                             "inviter_id": v.issue.customer_id if v.issue_id else None, "at": d(v.created_at),
                             "expired": bool(v.issue_id and v.issue.is_expired), "paused": bool(v.issue_id and v.issue.is_paused),
@@ -350,8 +350,15 @@ def trial_state(t):
     n_done = sum(done)
     last = max([timezone.localtime(m).date() for m in marks if m], default=None)
     member = hasattr(t.customer, "cvc")
+    comp = None                      # last complimentary visit day: trial Day 1 has to come after it
+    if n_done == 0:
+        from .models import Redemption
+        at = Redemption.objects.filter(visit__visitor=t.customer, is_void=False).order_by("-created_at").values_list("created_at", flat=True).first()
+        comp = timezone.localtime(at).date() if at else None
     if member:
         label, tone = "Joined CVC", "good"
+    elif comp and comp >= today:
+        label, tone = "Complimentary visit done today · trial Day 1 from tomorrow", "warn"
     elif n_done == 3:
         label, tone = "Completed", "good"
     elif last and (today - last).days >= 2:
@@ -361,9 +368,9 @@ def trial_state(t):
     else:
         label, tone = f"Day {n_done + 1} due today", "gold"
     next_day = n_done + 1 if n_done < 3 else None
-    can_mark = bool(next_day and not member and (last is None or last < today))
+    can_mark = bool(next_day and not member and (last is None or last < today) and not (comp and comp >= today))
     undo = n_done if n_done and marks[n_done - 1] and timezone.localtime(marks[n_done - 1]).date() == today and not member else None
-    return {"label": label, "tone": tone, "next_day": next_day, "can_mark": can_mark, "undo_day": undo}
+    return {"label": label, "tone": tone, "next_day": next_day, "can_mark": can_mark, "undo_day": undo, "comp_today": bool(comp and comp >= today)}
 
 
 def trial_json(t):
@@ -390,7 +397,7 @@ def issue_status(i, v=None):
 
 def issue_json(i):
     v = getattr(i, "visit", None) if hasattr(i, "visit") else None
-    return {"id": i.id, "coupon": i.unit.label(), "batch": i.unit.batch.code, "number": i.unit.number,
+    return {"id": i.id, "coupon": i.unit.label(), "batch": i.unit.batch.code, "color": i.unit.batch.color, "number": i.unit.number,
             "customer": i.customer_id, "customer_name": i.customer.name, "customer_mobile": i.customer.mobile, "purpose": i.purpose,
             "purpose_label": i.get_purpose_display(), "coach_name": i.coach.name, "issued_at": d(i.created_at),
             "is_paused": i.is_paused, "visitor_name": v.visitor.name if v else None, "club": i.club_id,
@@ -402,7 +409,7 @@ def visit_json(v):
     reds = [r for r in v.redemptions.all() if not r.is_void]
     days = {r.day for r in reds}
     return {"id": v.id, "visitor": v.visitor_id, "visitor_name": v.visitor.name, "visitor_mobile": v.visitor.mobile,
-            "coupon": v.coupon_label(), "complimentary": v.is_complimentary, "inviter_name": v.inviter_name, "coach_name": v.coach.name,
+            "coupon": v.coupon_label(), "complimentary": v.is_complimentary, "color": v.issue.unit.batch.color if v.issue_id else None, "inviter_name": v.inviter_name, "coach_name": v.coach.name,
             "day1": 1 in days, "day2": 2 in days, "club": v.club_id, "visited_at": d(v.created_at),
             "redemptions": [{"id": r.id, "day": r.day, "at": d(r.created_at), "created_by": r.created_by_id} for r in reds]}
 

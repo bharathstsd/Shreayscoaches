@@ -65,7 +65,7 @@ def parse_day(v, label, required=False):
 
 
 def _visit(c):
-    return ReferralVisit.objects.filter(visitor=c).select_related("issue__unit__batch").first()
+    return ReferralVisit.objects.filter(visitor=c).select_related("issue__unit__batch", "issue__customer").first()
 
 
 def _row(c):
@@ -73,10 +73,14 @@ def _row(c):
     t = getattr(c, "trial", None) if hasattr(c, "trial") else None
     cvc = getattr(c, "cvc", None) if hasattr(c, "cvc") else None
     out = {"id": c.id, "name": c.name, "mobile": c.mobile, "joined": d(day_of(c.created_at)), "visit": None, "trial": None,
-           "cvc_start": d(cvc.start_date) if cvc else None}
+           "cvc_start": d(cvc.start_date) if cvc else None,
+           "coupons_given": c.issues.count(),                                         # coupons this customer handed out
+           "referred": ReferralVisit.objects.filter(issue__customer=c).count()}       # friends who came on them
     if v:
         reds = {r.day: r for r in v.redemptions.all() if not r.is_void}
         out["visit"] = {"id": v.id, "coupon": v.issue.unit.label() if v.issue_id else None, "complimentary": not v.issue_id,
+                        "color": v.issue.unit.batch.color if v.issue_id else None,
+                        "by": v.issue.customer.name if v.issue_id else None,
                         "issued": d(day_of(v.issue.created_at)) if v.issue_id else None,
                         "d1": d(day_of(reds[1].created_at)) if 1 in reds else None, "d2": d(day_of(reds[2].created_at)) if 2 in reds else None}
     if t:
@@ -99,6 +103,10 @@ def dates_list(request):
     show = p.get("show") or "all"
     if show == "visits":
         qs = qs.filter(has_visit=True)
+    elif show == "coupon":           # came on someone's coupon
+        qs = qs.filter(Exists(ReferralVisit.objects.filter(visitor=OuterRef("pk"), issue__isnull=False)))
+    elif show == "referrers":        # brought at least one friend on their coupon
+        qs = qs.filter(Exists(ReferralVisit.objects.filter(issue__customer=OuterRef("pk"))))
     elif show == "trials":
         qs = qs.filter(trial__isnull=False)
     elif show == "missing":          # a visit or trial with a day not filled in yet
@@ -188,6 +196,9 @@ def customer_dates(request, pk):
                 raise Rule("Each trial day must be on a later date than the one before.")
             if got and got[0] < start:
                 raise Rule("Trial Day 1 can't be before the trial start date.")
+            last_comp = Redemption.objects.filter(visit__visitor=c, is_void=False).order_by("-created_at").values_list("created_at", flat=True).first()
+            if new[0] and last_comp and new[0] <= day_of(last_comp) and (t1 != "keep" or d1 != "keep" or d2 != "keep"):
+                raise Rule(f"Trial Day 1 must be after the complimentary visit ({day_of(last_comp):%d/%m/%Y}).")
             if cvc and (not new[2] or new[2] > cvc.start_date):
                 raise Rule(f"{c.name} became a CVC member on {cvc.start_date:%d/%m/%Y}, so trial Day 3 must stay on or before that date.")
             t.start_date = start

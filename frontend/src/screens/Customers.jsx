@@ -204,11 +204,11 @@ export function Customer({ ctx, arg }) {
       }, alt: ["Only mark check-up done", async () => { if (await post("weekly", { customer: c.id }, `Check-up done for ${c.name}.`)) reload(); }] }
     : { title: "Weekly check-up", btn: "Mark check-up done", fn: async () => { if (await post("weekly", { customer: c.id }, `Check-up done for ${c.name}. The Club Owner can now give the weekly coupon.`)) reload(); }, alt: ["Weekly results", () => ctx.go("weekly")] };
 
-  const source = c.source === "COUPON" && v ? `Came with ${v.inviter}'s coupon ${v.coupon}` : c.source === "EXTERNAL" ? `Referred by ${c.referrer_name}${c.source_note ? " (" + c.source_note + ")" : ""}, not in the app` : c.source === "OTHER" ? `Other${c.source_note ? ": " + c.source_note : ""}` : "Walk-in";
+  const source = c.source === "COUPON" && v ? <>Came with {v.inviter}'s coupon <CouponNo v={v} /></> : c.source === "EXTERNAL" ? `Referred by ${c.referrer_name}${c.source_note ? " (" + c.source_note + ")" : ""}, not in the app` : c.source === "OTHER" ? `Other${c.source_note ? ": " + c.source_note : ""}` : "Walk-in";
   const events = [
     { at: c.created_at || null, title: "Added", sub: source },
-    ...(v ? [{ title: v.complimentary ? "Complimentary visits" : `Friend's visit · coupon ${v.coupon}`, sub: [1, 2].map((n) => day(n) ? `Day ${n} ${fmtDate(day(n).at)}` : `Day ${n} —`).join(" · ") + (v.expired ? " · coupon expired" : "") }] : []),
-    ...c.coupons.map((i) => ({ title: `Got coupon ${i.coupon} · ${i.purpose_label}`, sub: `${fmtDate(i.issued_at)} · ${i.visitor_name ? "used by " + i.visitor_name : i.is_paused ? "paused" : "not used yet"}` })),
+    ...(v ? [{ title: v.complimentary ? "Complimentary visits" : <>Friend's visit · <CouponNo v={v} /></>, sub: [1, 2].map((n) => day(n) ? `Day ${n} ${fmtDate(day(n).at)}` : `Day ${n} —`).join(" · ") + (v.expired ? " · coupon expired" : "") }] : []),
+    ...c.coupons.map((i) => ({ title: <>Got coupon <CouponNo v={i} /> · {i.purpose_label}</>, sub: `${fmtDate(i.issued_at)} · ${i.visitor_name ? "used by " + i.visitor_name : i.is_paused ? "paused" : "not used yet"}` })),
     ...(t ? [{ title: "3-day trial", sub: t.days_at.map((d, i) => `Day ${i + 1} ${d ? fmtDate(d) : "—"}`).join(" · ") }] : []),
     ...(c.cvc ? [{ title: "Joined CVC", sub: "since " + fmtDate(c.cvc.start_date) }] : []),
   ];
@@ -268,4 +268,9 @@ export function DeleteCustomer({ ctx, c, onClose, onDone }) {
         <button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api(`customers/${c.id}`, { method: "DELETE", club: ctx.club }), `${c.name} deleted.`)) onDone(); }}>Delete customer</button></div>
     </Sheet>
   );
+}
+
+// A coupon number in its batch colour, so coupon customers stand out.
+function CouponNo({ v }) {
+  return <span className="cpn-num" style={{ "--bc": v.color || "#B48A2C" }}>{v.coupon}</span>;
 }

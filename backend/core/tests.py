@@ -842,3 +842,16 @@ class DisabledClubRangeTests(FlowBase):
         self.assertEqual(self.ad.patch(f"/api/allocations/{a.id}", {"start": 1, "end": 40}, format="json").status_code, 200)   # taking back is fine
         self.ad.patch(f"/api/allocations/{a.id}", {"is_active": False}, format="json")
         self.assertIn("Enable the club", self.ad.patch(f"/api/allocations/{a.id}", {"is_active": True}, format="json").data["error"])
+
+
+class TrialAfterComplimentaryTests(FlowBase):
+    def test_trial_day1_waits_for_the_day_after_the_complimentary_visit(self):
+        from .models import Customer as C, ReferralVisit, Redemption, Trial
+        friend = C.objects.create(club=self.a, name="Veena", mobile="8523698523")
+        v = ReferralVisit.objects.create(club=self.a, visitor=friend, coach=self.coach)
+        Redemption.objects.create(visit=v, club=self.a, day=1)
+        t = self.ow.post("/api/trials", {"customer": friend.id}, format="json").data
+        self.assertFalse(t["can_mark"])
+        self.assertIn("from tomorrow", t["label"])
+        r = self.ow.patch(f"/api/trials/{t['id']}", {"mark": 1}, format="json")
+        self.assertIn("complimentary visit was today", r.data["error"])
