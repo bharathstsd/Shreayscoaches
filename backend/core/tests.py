@@ -195,11 +195,12 @@ class FlowTests(FlowBase):
         self.assertIn("clubs", self.ad.get("/api/dashboard").data)
 
     def test_disabled_club_blocks_login_and_writes(self):
-        self.assertIn("can't be disabled", self.ad.post(f"/api/clubs/{self.a.id}/toggle").data["error"])
-        Club.objects.filter(pk=self.a.id).update(is_active=False)        # an old club disabled before this rule
+        self.assertFalse(self.ad.post(f"/api/clubs/{self.a.id}/toggle").data["is_active"])
+        self.assertIn("Disabled clubs", self.alloc(self.ad, self.b["id"], self.a, 60, 70).data["error"])
         self.assertEqual(APIClient().post("/api/auth/login", {"username": "owner", "password": "Strong#Pass1"}, format="json").status_code, 403)
         r = self.ad.post("/api/customers", {"club": self.a.id, "name": "X", "mobile": "9999999999"}, format="json")
         self.assertEqual(r.status_code, 403)
+        self.assertTrue(self.ad.post(f"/api/clubs/{self.a.id}/toggle").data["is_active"])
 
     def test_referral_tree_generations(self):
         kumar = self.customer(self.ow, "Kumar", "9912244556", self.coach)

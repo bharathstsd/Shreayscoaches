@@ -6,31 +6,79 @@ import { Applied, IssueFlow, Pager, SortTh } from "./V2";
 export const greet = () => { const h = new Date().getHours(); return h < 12 ? "morning" : h < 17 ? "afternoon" : "evening"; };
 
 // ---------------- clubs ----------------
+const CLUB_COLORS = ["#0F5B48", "#2F6FA3", "#B48A2C", "#8A4FA0", "#C0583A", "#2F8F8A", "#5A6B2F", "#B04A6E"];
+const clubColor = (c) => (c.is_active ? CLUB_COLORS[c.id % CLUB_COLORS.length] : "#9A8F86");
+const stockLevel = (n) => (n <= 0 ? "bad" : n < 20 ? "low" : "ok");
+function lsGet(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch { /* storage off */ } }
+
 export function Clubs({ ctx }) {
   const { data, error, reload } = useLoad("clubs");
   const [q, setQ] = useState("");
+  const [show, setShow] = useState("all");
+  const [view, setViewS] = useState(() => lsGet("clubsView", "grid"));
+  const setView = (v) => { setViewS(v); lsSet("clubsView", v); };
   const [adding, setAdding] = useState(false);
   const [login, setLogin] = useState(null);
   if (error) return <p className="err">{error}</p>;
   if (!data) return <Loading />;
-  const list = data.filter((c) => !q || (c.name + c.city + (c.owner || "") + (c.supervisor || "")).toLowerCase().includes(q.toLowerCase()));
+  const n = { all: data.length, active: data.filter((c) => c.is_active).length, disabled: data.filter((c) => !c.is_active).length };
+  const list = data.filter((c) => (show === "all" || (show === "active") === c.is_active)
+    && (!q || (c.name + c.city + (c.owner || "") + (c.admin_owner_name || "")).toLowerCase().includes(q.toLowerCase())));
+  const owner = (c) => (c.admin_owner ? c.admin_owner_name + " (Super Admin)" : c.owner || "Not set");
   return (
     <>
       <div className="head"><div><p className="eyebrow">Admin console</p><h1 className="pg">Nutrition clubs</h1></div>
         <div className="rowflex" data-tour="club-actions"><button className="btn ghost" style={{ width: "auto" }} onClick={() => ctx.go("import")}>Import from Excel</button><button className="btn" style={{ width: "auto" }} onClick={() => setAdding(true)}>+ New club</button></div></div>
-      <label className="sinp" htmlFor="clubSearch"><Icon name="search" size={18} /><input id="clubSearch" placeholder="Search clubs, cities or owners" value={q} onChange={(e) => setQ(e.target.value)} /></label>
-      <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(260px,1fr))" }}>
-        {list.map((c) => (
-          <button key={c.id} className="card" style={{ textAlign: "left", cursor: "pointer", ...(c.is_active ? {} : { background: "#F8F1F0", borderColor: "#E7CFCC" }) }} onClick={() => ctx.go("club", c.id)}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <span style={{ width: 42, height: 42, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", font: "600 18px var(--display)", ...(c.is_active ? { background: "var(--mint)", color: "var(--emerald)" } : { background: "#F0DEDC", color: "#7A2723" }) }}>{c.name.charAt(0)}</span>
-              <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontWeight: 600 }}>{c.name}</b><br /><span className="muted">{c.city}</span></span>
-              {!c.is_active && <span className="tag red">Disabled</span>}
-            </div>
-            <Kv k="Club Owner · Head coach" v={c.admin_owner ? (c.admin_owner_name + " (Super Admin)") : (c.owner || "Not set")} /><Kv k="Coaches" v={c.coaches} /><Kv k="Coupons in stock" v={c.stock} />
-          </button>
-        ))}
+      <div className="cl-bar">
+        <label className="sinp" htmlFor="clubSearch"><Icon name="search" size={18} /><input id="clubSearch" placeholder="Search clubs, cities or owners" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <div className="chips">
+          {[["all", "All"], ["active", "Active"], ["disabled", "Disabled"]].map(([k, l]) => (k === "disabled" && !n.disabled ? null :
+            <button key={k} className={"chip" + (show === k ? " on" : "")} onClick={() => setShow(k)}>{l} <span className="n">{n[k]}</span></button>))}
+        </div>
+        <div className="cl-views" role="group" aria-label="View">
+          <button className={view === "grid" ? "on" : ""} onClick={() => setView("grid")} title="Grid view" aria-label="Grid view"><Icon name="grid" size={17} /></button>
+          <button className={view === "list" ? "on" : ""} onClick={() => setView("list")} title="List view" aria-label="List view"><Icon name="rows" size={17} /></button>
+        </div>
       </div>
+      {view === "grid" ? (
+        <div className="cl-grid">
+          {list.map((c) => (
+            <button key={c.id} className={"cl-card" + (c.is_active ? "" : " off")} style={{ "--cc": clubColor(c) }} onClick={() => ctx.go("club", c.id)}>
+              <div className="cl-top">
+                <span className="cl-av">{c.name.charAt(0)}</span>
+                <span className="cl-nm"><b>{c.name}</b><span className="muted">{c.city || "—"}</span></span>
+                {c.is_active ? <Icon name="chev" size={18} /> : <span className="tag red">Disabled</span>}
+              </div>
+              <div className="cl-own"><span className="muted">Club Owner · Head coach</span><b>{owner(c)}</b></div>
+              <div className="cl-stats">
+                <span className={"cl-st stock " + stockLevel(c.stock)}><b>{c.stock}</b><i>In stock</i></span>
+                <span className="cl-st"><b>{c.coaches}</b><i>Coaches</i></span>
+                <span className="cl-st"><b>{c.issued}</b><i>Issued</i></span>
+                <span className="cl-st"><b>{c.cvc}</b><i>CVC</i></span>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : list.length > 0 && (
+        <div className="card tw cl-list">
+          <table>
+            <thead><tr><th>Club</th><th>Club Owner · Head coach</th><th className="r">Coaches</th><th className="r">In stock</th><th className="r">Issued</th><th className="r">Trials</th><th className="r">CVC</th><th>Status</th></tr></thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.id} className={"click" + (c.is_active ? "" : " rowoff")} style={{ "--cc": clubColor(c) }} onClick={() => ctx.go("club", c.id)}>
+                  <td><span className="cl-row"><span className="cl-av sm">{c.name.charAt(0)}</span><span><b>{c.name}</b><br /><span className="muted">{c.city || "—"}</span></span></span></td>
+                  <td>{owner(c)}</td>
+                  <td className="r num">{c.coaches}</td>
+                  <td className="r"><span className={"cl-pill " + stockLevel(c.stock)}>{c.stock}</span></td>
+                  <td className="r num">{c.issued}</td><td className="r num">{c.trials}</td><td className="r num">{c.cvc}</td>
+                  <td>{c.is_active ? <span className="tag">Active</span> : <span className="tag red">Disabled</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {list.length === 0 && <Empty>{data.length ? "No club matches your search." : "No clubs yet. Add your first club."}</Empty>}
       {adding && <ClubForm onClose={() => setAdding(false)} onSaved={(r) => { setAdding(false); reload(); ctx.refreshClubs(); api("auth/me").then(ctx.setUser).catch(() => {}); if (r.login) setLogin(r.login); }} />}
       {login && <LoginCreated login={login} onClose={() => setLogin(null)} />}
@@ -130,7 +178,7 @@ export function ClubDetail({ ctx, arg }) {
 
   return (
     <>
-      {!c.is_active && <div className="banner bad">This club was disabled earlier. Clubs can't be disabled any more, so enable it below.</div>}
+      {!c.is_active && <div className="banner bad">This club is disabled. Its staff can't log in, nothing new can be recorded and it can't get coupons. Its history is kept.</div>}
       <div className="split">
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><p className="h2">{c.name}</p><button className="chip" onClick={() => setEditing(true)}>Edit</button></div>
@@ -158,9 +206,22 @@ export function ClubDetail({ ctx, arg }) {
             {roles.SUPERVISOR && <div className="row" style={{ cursor: "default" }}><span className="grow"><b>{roles.SUPERVISOR.name}</b><span className="muted">Supervisor (older login)</span></span><button className="chip" onClick={() => removeStaff(roles.SUPERVISOR)} disabled={busy}>Remove</button></div>}
           </div>
           <button className="btn" onClick={() => ctx.switchWs(String(c.id))}>Open {c.name} workspace</button>
-          {!c.is_active && <button className="btn" onClick={toggle} disabled={busy}>Enable this club</button>}
+          {c.is_active ? <button className="btn danger" onClick={() => setConfirm(true)} disabled={busy}>Disable this club</button>
+            : <button className="btn" onClick={toggle} disabled={busy}>Enable this club</button>}
         </div>
       </div>
+      {confirm && (
+        <Sheet title={`Disable ${c.name}?`} onClose={() => setConfirm(false)}>
+          <p style={{ margin: 0 }}>While it's disabled:</p>
+          <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.6 }}>
+            <li>Its Club Owner and staff are logged out and can't log in.</li>
+            <li>No coupons, visits, trials or customers can be recorded there.</li>
+            <li>It can't be allocated new coupons, and its ranges can't be widened.</li>
+          </ul>
+          <p className="muted" style={{ margin: 0 }}>Nothing is deleted. Coupons it already holds stay with it, and you can enable it again any time.</p>
+          <div className="btns"><button className="btn ghost" onClick={() => setConfirm(false)}>Cancel</button><button className="btn danger" disabled={busy} onClick={toggle}>Disable club</button></div>
+        </Sheet>
+      )}
       {editing && <ClubForm club={c} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); ctx.refreshClubs(); }} />}
       {staffForm && <StaffForm ctx={ctx} club={c} replace={!!(c.admin_owner || roles.OWNER)} onClose={() => setStaffForm(null)}
         onSaved={(r) => { setStaffForm(null); reload(); ctx.refreshClubs(); api("auth/me").then(ctx.setUser).catch(() => {}); if (r && r.password) setNewPw(r); }} />}

@@ -386,11 +386,10 @@ def club_toggle(request, pk):
     c = Club.objects.filter(pk=pk).first()
     if not c:
         raise Rule("That club doesn't exist.")
-    if c.is_active:
-        raise Rule("Clubs can't be disabled. You can rename the club or change its Club Owner instead.")
-    c.is_active = True                       # turning an old disabled club back on is still allowed
+    # disabled: its staff can't log in, nothing new can be recorded and it can't get coupons. History stays.
+    c.is_active = not c.is_active
     c.save(update_fields=["is_active"])
-    audit(request, "enable", "club", c)
+    audit(request, "enable" if c.is_active else "disable", "club", c)
     return Response(club_json(c, _club_stats(c)))
 
 

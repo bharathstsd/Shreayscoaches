@@ -652,3 +652,50 @@ tr.rowoff td{background:#F7F4EE;color:var(--muted)}
 td.acts-cell{white-space:nowrap;text-align:right;width:1%;padding-left:4px!important;padding-right:4px!important}
 td.acts-cell .chip{margin-left:4px;padding:5px 10px;font-size:12.5px;min-height:0}
 .tw td.nm{white-space:normal;min-width:150px}
+
+/* ---------- Clubs page: colours, grid / list, hover ---------- */
+.cl-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cl-bar .sinp{flex:1 1 280px;min-width:0}
+.cl-views{display:inline-flex;border:1px solid #CFC8B8;border-radius:10px;overflow:hidden;background:var(--paper)}
+.cl-views button{width:40px;height:38px;display:flex;align-items:center;justify-content:center;border:0;background:transparent;color:var(--muted);cursor:pointer;transition:background .15s,color .15s}
+.cl-views button+button{border-left:1px solid var(--line)}
+.cl-views button:hover{background:var(--mint);color:var(--emerald)}
+.cl-views button.on{background:var(--emerald);color:#fff}
+.cl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.cl-card{--cc:var(--emerald-2);position:relative;text-align:left;font:inherit;color:inherit;cursor:pointer;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px;display:flex;flex-direction:column;gap:12px;overflow:hidden;
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.cl-card::before{content:"";position:absolute;inset:0 0 auto;height:4px;background:var(--cc)}
+.cl-card:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--cc) 45%,var(--line));box-shadow:0 12px 26px -14px color-mix(in srgb,var(--cc) 60%,transparent)}
+.cl-card:active{transform:translateY(-1px)}
+.cl-card:focus-visible{outline:2px solid var(--cc);outline-offset:2px}
+.cl-top{display:flex;align-items:center;gap:12px}
+.cl-top>svg{color:var(--faint);transition:transform .18s,color .18s}
+.cl-card:hover .cl-top>svg{color:var(--cc);transform:translateX(3px)}
+.cl-av{flex:none;width:42px;height:42px;border-radius:11px;display:flex;align-items:center;justify-content:center;font:600 18px var(--display);
+  background:color-mix(in srgb,var(--cc) 13%,#fff);color:var(--cc);transition:background .18s,color .18s}
+.cl-card:hover .cl-av{background:var(--cc);color:#fff}
+.cl-av.sm{width:32px;height:32px;border-radius:9px;font-size:14px}
+.cl-nm{flex:1;min-width:0;display:flex;flex-direction:column}
+.cl-nm b{font-weight:600;font-size:15px;line-height:1.3}
+.cl-nm .muted{font-size:13px}
+.cl-own{display:flex;flex-direction:column;gap:1px;font-size:13px;padding:9px 11px;border-radius:9px;background:var(--ivory)}
+.cl-own .muted{font-size:11.5px;letter-spacing:.02em}
+.cl-own b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.cl-st{display:flex;flex-direction:column;align-items:flex-start;padding:6px 8px;border-radius:8px}
+.cl-st b{font:600 18px/1.15 var(--display);font-variant-numeric:lining-nums tabular-nums;color:var(--ink)}
+.cl-st i{font-style:normal;font-size:11.5px;color:var(--muted)}
+.cl-st.stock.ok{background:var(--good-soft)}.cl-st.stock.ok b{color:var(--good)}
+.cl-st.stock.low{background:var(--warn-soft)}.cl-st.stock.low b{color:var(--warn)}
+.cl-st.stock.bad{background:var(--bad-soft)}.cl-st.stock.bad b{color:var(--bad)}
+.cl-card.off{background:#FAF6F4}
+.cl-card.off .cl-nm b,.cl-card.off .cl-st b{color:var(--muted)}
+.cl-card.off .cl-st.stock{background:var(--line-2)}
+.cl-row{display:flex;align-items:center;gap:10px}
+.cl-list tr.click td:first-child{box-shadow:inset 3px 0 0 transparent;transition:box-shadow .15s}
+.cl-list tr.click:hover td:first-child{box-shadow:inset 3px 0 0 var(--cc)}
+.cl-list tr.click:hover .cl-av{background:var(--cc);color:#fff}
+.cl-pill{display:inline-block;min-width:38px;text-align:center;padding:2px 9px;border-radius:999px;font-weight:600;font-size:12.5px;font-variant-numeric:tabular-nums}
+.cl-pill.ok{background:var(--good-soft);color:var(--good)}.cl-pill.low{background:var(--warn-soft);color:var(--warn)}.cl-pill.bad{background:var(--bad-soft);color:var(--bad)}
+@media (max-width:560px){.cl-views{margin-left:auto}.cl-grid{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.cl-card,.cl-card:hover{transform:none;transition:none}}
