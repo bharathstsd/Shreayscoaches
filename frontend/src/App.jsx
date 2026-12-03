@@ -6,6 +6,7 @@ import { Allocate, AuditLog, ClubDetail, Clubs, Coupons, ImportExcel, Resets } f
 import { Customer } from "./screens/Customers";
 import { Cvc, Launch, More, Tree, Trials, Weekly } from "./screens/Club";
 import { Users } from "./screens/Users";
+import { Past } from "./screens/Past";
 import { PwaBar, useInstall } from "./pwa";
 import { Guide, guideSteps } from "./Guide";
 import { AdminOverview, ClubHome, CoachesList, CustomersList, DeskPage, ReferralsList, SearchOverlay } from "./screens/V2";
@@ -19,7 +20,7 @@ const ADMIN_PAGES = {
 const CLUB_PAGES = {
   home: ["Home", ClubHome], desk: ["Coupon desk", DeskPage], customers: ["Customers", CustomersList], customer: ["Customer", Customer],
   referrals: ["Referrals", ReferralsList], trials: ["Programs", Trials], cvc: ["Programs", Cvc], weekly: ["Programs", Weekly],
-  coaches: ["Coaches", CoachesList], tree: ["Referral trees", Tree], more: ["More", More], password: ["Change password", ChangePassword],
+  coaches: ["Coaches", CoachesList], tree: ["Referral trees", Tree], past: ["Past records", Past], more: ["More", More], password: ["Change password", ChangePassword],
 };
 
 const SELF_TITLED = ["overview", "home", "desk", "customers", "referrals", "coaches", "clubs", "password", "users"];
@@ -150,7 +151,7 @@ function Shell() {
        ["trials", "Programs", "trial"], ["coaches", "Coaches", "coach"]]
     : [["overview", "Overview", "home"], ["clubs", "Clubs", "clubs"], ["coupons", "Coupons", "coupon"], ["users", "Users", "users"], ["resets", "Resets", "key"],
        ["import", "Import", "upload"], ["audit", "Activity", "log"]];
-  const sideMore = inClub ? (role !== "SUPERVISOR" ? [["tree", "Referral trees", "tree"]] : []) : [];
+  const sideMore = inClub ? (role !== "SUPERVISOR" ? [["tree", "Referral trees", "tree"], ["past", "Past records", "history"]] : []) : [];
   const tabs = inClub ? [...nav.filter((n) => n[0] !== "coaches"), ["more", "More", "grid"]]
     : [...nav.filter((n) => ["overview", "clubs", "coupons", "users"].includes(n[0])), ["more", "More", "grid"]];
   const rootOf = { club: "clubs", allocate: "coupons", customer: "customers", cvc: "trials", weekly: "trials", desk: "home", password: "" };

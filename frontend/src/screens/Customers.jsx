@@ -67,7 +67,7 @@ function CouponLookup({ ctx, number, batch, setBatch, onState }) {
   }, [n, batch]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!res) return <p className="hint">Type the number printed on the coupon. The batch and holder fill in by themselves.</p>;
   if (res.loading) return <p className="hint">Looking up #{n}…</p>;
-  const tk = <span className="ctk sm" style={res.color ? { borderColor: res.color } : null}><i>{res.batch}</i><b>#{res.number}</b></span>;
+  const tk = <span className="ctk sm" style={res.color ? { "--bc": res.color } : null}><i>{res.batch}</i><b>#{res.number}</b></span>;
   if (res.state === "choose") return (
     <div className="lk warn"><b>#{res.number} is in {res.choices.length} batches. Which one is printed on the coupon?</b>
       <div className="seg-h" role="radiogroup">{res.choices.map((c) => <label key={c.batch_id} className={batch === c.batch ? "on" : ""}><input type="radio" name="ib" checked={batch === c.batch} onChange={() => setBatch(c.batch)} />{c.batch} <small>{c.status}</small></label>)}</div>
@@ -88,6 +88,7 @@ function CouponLookup({ ctx, number, batch, setBatch, onState }) {
 export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
   const coaches = useCoaches(ctx);
   const isNew = !customer;
+  const mobileLocked = !!customer && (customer.stage !== "New" || (customer.coupons || []).length > 0);
   const [f, setF] = useState(customer ? { name: customer.name, mobile: customer.mobile, coach: customer.coach || "", gender: customer.gender || "", dob: customer.dob || "", notes: customer.notes || "" }
     : { source: "WALKIN", name: "", mobile: "", coach: "", gender: "", dob: "", notes: "", ...SOURCE_FIELDS, day1: true });
   const [more, setMore] = useState(!!customer);
@@ -109,7 +110,8 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
     <Sheet title={title || (customer ? "Edit customer" : "New customer")} onClose={onClose}>
       <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "74vh", overflowY: "auto" }}>
         <Field label="Full name" id="fn" kind="name" value={f.name} onChange={set("name")} required autoFocus={isNew} />
-        <Field label="Mobile (10 digits)" id="fm" kind="mobile" value={f.mobile} onChange={set("mobile")} required />
+        <Field label="Mobile (10 digits)" id="fm" kind="mobile" value={f.mobile} onChange={set("mobile")} required disabled={mobileLocked}
+          hint={mobileLocked ? "Locked: they already have a visit, trial or coupon, so their history stays linked to this number." : undefined} />
         {isNew && <fieldset className="src">
           <legend className="lbl">How did they come?</legend>
           <div className="seg-h" role="radiogroup">
@@ -155,6 +157,7 @@ export function CustomerForm({ ctx, customer, onClose, onSaved, title }) {
 export function Customer({ ctx, arg }) {
   const { data, error, reload } = useLoad(`customers/${arg}`, { club: ctx.club });
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [run, busy] = useAction();
   if (error) return <p className="err">{error}</p>;
   if (!data) return <Loading />;
@@ -208,7 +211,7 @@ export function Customer({ ctx, arg }) {
     <>
       <div className="split">
         <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><p className="h2">{c.name}</p><button className="chip" onClick={() => setEditing(true)}>Edit</button></div>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><p className="h2">{c.name}</p><span style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>{canDelete(c, ctx) && <button className="chip" onClick={() => setDeleting(true)}>Delete</button>}<button className="chip" onClick={() => setEditing(true)}>Edit</button></span></div>
           <p className="muted">{c.mobile} · Coach: {c.coach_name || "not assigned"}</p>
           <p className="muted" style={{ margin: 0 }}>{source}</p>
           <div className="chips"><span className={"tag " + (c.stage === "CVC member" ? "" : c.stage === "New" ? "grey" : "gold")}>{c.stage}</span></div>
@@ -243,6 +246,21 @@ export function Customer({ ctx, arg }) {
         </div>
       )}
       {editing && <CustomerForm ctx={ctx} customer={c} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} />}
+      {deleting && <DeleteCustomer ctx={ctx} c={c} onClose={() => setDeleting(false)} onDone={() => ctx.go("customers")} />}
     </>
+  );
+}
+
+// New customers (no visit, trial or coupon yet) can be deleted; everyone else can only be edited.
+export const canDelete = (c, ctx) => c.stage === "New" && !(c.coupons || []).length && (ctx.isAdmin || ctx.role === "OWNER" || c.created_by === ctx.user.id);
+
+export function DeleteCustomer({ ctx, c, onClose, onDone }) {
+  const [run, busy] = useAction();
+  return (
+    <Sheet title={`Delete ${c.name}?`} onClose={onClose}>
+      <p style={{ margin: 0 }}>{c.name} ({c.mobile}) has no visits, trial or coupons yet, so they can be removed. Use this for a customer added by mistake or twice.</p>
+      <div className="btns"><button className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn danger" disabled={busy} onClick={async () => { if (await run(() => api(`customers/${c.id}`, { method: "DELETE", club: ctx.club }), `${c.name} deleted.`)) onDone(); }}>Delete customer</button></div>
+    </Sheet>
   );
 }

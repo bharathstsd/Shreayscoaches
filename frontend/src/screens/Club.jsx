@@ -18,7 +18,7 @@ export function More({ ctx }) {
   const items = ctx.inClub ? [
     ["desk", "desk", "Coupon desk", "Issue, friend's visit, Day 1 and Day 2"],
     ["coach", "coaches", "Wellness coaches", "Head coach and coaches"],
-    ...(ctx.role !== "SUPERVISOR" ? [["tree", "tree", "Referral trees", "Who referred whom"]] : []),
+    ...(ctx.role !== "SUPERVISOR" ? [["tree", "tree", "Referral trees", "Who referred whom"], ["history", "past", "Past records", "Old coupons, Day 1 / Day 2 and trial dates"]] : []),
     ["key", "password", "Change my password", "For your own account only"],
   ] : [
     ["users", "users", "Users", "Super Admins and Club Owner logins"], ["key", "resets", "Password resets", "Requests from the login page"],
@@ -40,7 +40,7 @@ export function More({ ctx }) {
 export function ProgramTabs({ ctx, current }) {
   return (
     <div className="chips scroll" role="tablist" aria-label="Programs">
-      {[["trials", "3-day trials"], ["cvc", "CVC membership"], ["weekly", "Weekly results"]].map(([k, l]) => (
+      {[["trials", "3-day trials"], ["cvc", "CVC membership"], ["weekly", "Weekly results"], ...(ctx.role !== "SUPERVISOR" ? [["past", "Past dates"]] : [])].map(([k, l]) => (
         <button key={k} data-tour={"prog-" + k} role="tab" aria-selected={current === k} className={"chip" + (current === k ? " on" : "")} onClick={() => ctx.go(k)}>{l}</button>
       ))}
     </div>

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { copyText, Field, fmtDate, Icon, Loading, Sheet, useAction, useLoad, useToast } from "../ui";
 import { CoachForm } from "./Club";
-import { CustomerForm } from "./Customers";
+import { CustomerForm, DeleteCustomer, canDelete } from "./Customers";
 import { greet } from "./Admin";
 
 // ------------------------------------------------------------------ small parts
@@ -318,7 +318,7 @@ function Desk({ ctx, initial, onChange }) {
   );
 }
 
-function Ticket({ d }) { return <div className="ctk" style={d.color ? { borderColor: d.color } : null}><i>{d.batch || ""}</i><b>#{d.number}</b></div>; }
+function Ticket({ d }) { return <div className="ctk" style={d.color ? { "--bc": d.color } : null}><i>{d.batch || ""}</i><b>#{d.number}</b></div>; }
 function Steps({ done, now }) {
   const L = ["Issued", "Friend visits", "Day 1", "Day 2", "Trial", "CVC"];
   return <div className="steps">{L.map((l, i) => <span key={l} className={"step " + (i < done ? "done" : i === now ? "now" : "")}><span className="c">{i < done ? "✓" : i + 1}</span>{l}</span>)}</div>;
@@ -342,6 +342,7 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset, want }) {
       <div className="pick">{d.choices.map((c) => <button key={c.batch_id} onClick={() => choose(c.batch_id)} style={{ borderLeft: "6px solid " + c.color }}><span className="t"><b>{c.batch}</b><i>#{d.number}</i></span><span className="pill grey">{c.status}</span></button>)}</div>
     </>);
   }
+  if (d.state === "off") return <div className="coupon"><Ticket d={d} /><div className="alert bad" style={{ flex: 1 }}><b>{d.label} can't be issued: {d.reason}.</b> Use another coupon{ctx.isAdmin ? ". You can switch it back on in Coupons." : ", or ask the Super Admin."}</div></div>;
   if (d.state === "stock") return <IssueFlow ctx={ctx} d={d} reset={reset} preset={preset} want={want} onFriend={() => refresh()} />;
   if (moving) return <IssueFlow ctx={ctx} d={d} reassign={{ issue: d.issue, holder: d.holder, purpose: d.purpose }} reset={() => { setMoving(false); refresh("Coupon moved."); }} onCancel={() => setMoving(false)} />;
   const giveOther = canFix && d.can_undo && ["waiting", "paused", "expired"].includes(d.state) ? <button className="linkbtn" onClick={() => setMoving(true)}>Give to another customer</button> : null;
@@ -629,7 +630,11 @@ export function CustomersList({ ctx }) {
   const dq = useDebounced(f.q.trim());
   const coaches = useLoad("coaches", { club: ctx.club });
   const [adding, setAdding] = useState(false);
-  const { data, error } = useLoad(`list/customers?${qs({ ...f, q: dq, sort, page, size })}`, { club: ctx.club });
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [run] = useAction();
+  const openEdit = async (e, c) => { e.stopPropagation(); const full = await run(() => api(`customers/${c.id}`, { club: ctx.club })); if (full) setEditing(full); };
+  const { data, error, reload } = useLoad(`list/customers?${qs({ ...f, q: dq, sort, page, size })}`, { club: ctx.club });
   const top = useRef(null);
   useEffect(() => { setPage(1); }, [dq, f.stage, f.coach, f.joined, f.source, sort]);
   const go = (n) => { setPage(n); top.current && top.current.scrollIntoView({ block: "start", behavior: "smooth" }); };
@@ -661,15 +666,18 @@ export function CustomersList({ ctx }) {
         {error ? <p className="err">{error}</p> : !data ? <Loading /> : rows.length === 0 ? <div className="empty"><b>{f.stage === "Action" ? "Nothing needs doing today" : "No customers match"}</b>{filtered && <><br /><button className="linkbtn" onClick={() => clear("*")}>Clear filters</button></>}</div> : <>
           <div className="tw tblonly"><table><thead><tr>
             <SortTh label="Name" k="name" desc="-name" sort={sort} setSort={setSort} /><th>Mobile</th><th>Stage</th><th>Next step</th><th>Coach</th>
-            <SortTh label="Friends" k="invited" sort={sort} setSort={setSort} r /><SortTh label="Joined" k="joined" desc="-joined" sort={sort} setSort={setSort} r />
+            <SortTh label="Friends" k="invited" sort={sort} setSort={setSort} r /><SortTh label="Joined" k="joined" desc="-joined" sort={sort} setSort={setSort} r /><th />
           </tr></thead><tbody>
-            {rows.map((c) => <tr key={c.id} className="click" onClick={() => ctx.go("customer", c.id)}><td><b style={{ fontWeight: 500 }}><Hl text={c.name} q={dq} /></b>{c.club && <div className="muted" style={{ fontSize: 12 }}>{c.club}</div>}</td><td className="num"><Hl text={mob(c.mobile)} q={dq} /></td><td><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span></td><td><Next c={c} /></td><td>{c.coach || <span className="muted">—</span>}</td><td className="r num">{c.invited || "—"}</td><td className="r muted">{dshort(c.joined)}</td></tr>)}
+            {rows.map((c) => <tr key={c.id} className="click" onClick={() => ctx.go("customer", c.id)}><td className="nm"><b style={{ fontWeight: 500 }}><Hl text={c.name} q={dq} /></b>{c.club && <div className="muted" style={{ fontSize: 12 }}>{c.club}</div>}</td><td className="num"><Hl text={mob(c.mobile)} q={dq} /></td><td><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span></td><td><Next c={c} /></td><td>{c.coach || <span className="muted">—</span>}</td><td className="r num">{c.invited || "—"}</td><td className="r muted">{dshort(c.joined)}</td>
+              <td className="acts-cell" onClick={(e) => e.stopPropagation()}><button className="chip sm" onClick={(e) => openEdit(e, c)}>Edit</button>{canDelete({ ...c, created_by: c.created_by }, ctx) && <button className="chip sm" onClick={(e) => { e.stopPropagation(); setDeleting(c); }}>Delete</button>}</td></tr>)}
           </tbody></table></div>
           <div className="cards">{rows.map((c) => <button key={c.id} className="pc" onClick={() => ctx.go("customer", c.id)}><span className="t"><b><Hl text={c.name} q={dq} /></b><i><Hl text={mob(c.mobile)} q={dq} />{c.coach ? " · " + c.coach : ""}</i>{c.next && <Next c={c} />}</span><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span></button>)}</div>
           <Pager data={data} page={page} setPage={go} size={size} setSize={setSize} />
         </>}
       </section>
       {adding && <NewCustomer ctx={ctx} onClose={() => setAdding(false)} />}
+      {editing && <CustomerForm ctx={ctx} customer={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {deleting && <DeleteCustomer ctx={ctx} c={deleting} onClose={() => setDeleting(null)} onDone={() => { setDeleting(null); reload(); }} />}
     </>
   );
 }

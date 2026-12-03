@@ -26,7 +26,7 @@ from .helpers import (trial_state, sync_head_coach, head_coach, club_owner, stag
                       get_scoped, issue_json, read_club, require_change, scoped, snapshot, text, trial_json, user_json,
                       visit_json, write_club, person_name, hl_id)
 from .models import (Allocation, AuditLog, Club, Coach, CouponIssue, CouponUnit, Customer, CvcMembership,
-                     PasswordResetRequest, PrintBatch, Redemption, ReferralVisit, Trial, User, WeeklyResult)
+                     PasswordResetRequest, PrintBatch, Redemption, ReferralVisit, Trial, User, WeeklyResult, OFF_Q, USABLE_Q)
 
 log = logging.getLogger("core")
 
@@ -267,7 +267,7 @@ def _club_stats(club):
             "d1": valid.filter(day=1).count(), "d2": valid.filter(day=2).count(),
             "trials": Trial.objects.filter(club=club).count(),
             "cvc": CvcMembership.objects.filter(club=club).count(),
-            "stock": CouponUnit.objects.filter(club=club, status="ALLOCATED").count(),
+            "stock": CouponUnit.objects.filter(USABLE_Q, club=club).count(),
             "coaches": Coach.objects.filter(club=club, is_active=True).count(),
             "owner": next((u.get_full_name() or u.username for u in club.staff.all() if u.role == "OWNER" and u.is_active), None)
             or ((club.admin_owner.get_full_name() or club.admin_owner.username) if club.admin_owner_id else None),
@@ -569,7 +569,7 @@ def coach_detail(request, pk):
 
 
 # =====================================================================  BATCHES & ALLOCATION
-COLORS = ["#B48A2C", "#2F7D6D", "#6B5CA5", "#B5543A", "#2D6A9F", "#7A7F2A"]
+COLORS = ["#B48A2C", "#2F7D6D", "#6B5CA5", "#B5543A", "#2D6A9F", "#7A7F2A", "#B23A6B", "#3A8F3F"]
 
 
 def _batch_json(b):
@@ -577,7 +577,8 @@ def _batch_json(b):
     return {"id": b.id, "code": b.code, "name": b.name, "start": b.start_number, "end": b.end_number, "quantity": b.quantity,
             "print_date": d(b.print_date), "color": b.color, "allocated": counts.get("ALLOCATED", 0) + counts.get("ISSUED", 0),
             "issued": counts.get("ISSUED", 0), "free": counts.get("FREE", 0), "deletable": counts.get("ISSUED", 0) == 0,
-            "valid_days": b.valid_days, "with_clubs": counts.get("ALLOCATED", 0)}
+            "valid_days": b.valid_days, "with_clubs": counts.get("ALLOCATED", 0), "is_active": b.is_active,
+            "off": b.units.filter(OFF_Q).exclude(status="ISSUED").count()}
 
 
 @api_view(["GET", "POST"])
@@ -625,15 +626,27 @@ def batch_detail(request, pk):
         b = PrintBatch.objects.filter(pk=pk).first()
         if not b:
             raise Rule("That batch doesn't exist.")
-        before = {"name": b.name, "valid_days": b.valid_days}
+        before = {"name": b.name, "valid_days": b.valid_days, "is_active": b.is_active, "color": b.color}
+        if "is_active" in request.data:
+            b.is_active = bool(request.data.get("is_active"))
+        if "color" in request.data:
+            c = str(request.data.get("color") or "")
+            if c not in COLORS:
+                raise Rule("Pick one of the colours shown.")
+            b.color = c
         if "valid_days" in request.data:
             b.valid_days = _valid_days(request.data.get("valid_days"))      # applies to coupons issued from now on
         if "name" in request.data:
             b.name = text(request.data, "name", False, max_len=80)
         b.updated_by = request.user
         b.save()
-        audit(request, "edit", "print_batch", b, before=before, after={"name": b.name, "valid_days": b.valid_days})
-        return Response(_batch_json(b))
+        after = {"name": b.name, "valid_days": b.valid_days, "is_active": b.is_active, "color": b.color}
+        audit(request, ("activate" if b.is_active else "deactivate") if before["is_active"] != b.is_active else "edit", "print_batch", b, before=before, after=after)
+        out = _batch_json(b)
+        if before["is_active"] != b.is_active:
+            out["message"] = (f"{b.code} is active again." if b.is_active else
+                              f"{b.code} deactivated. Its unused coupons can't be issued and are left out of club stock. Coupons already given out still work.")
+        return Response(out)
     with transaction.atomic():
         b = PrintBatch.objects.select_for_update().filter(pk=pk).first()
         if not b:
@@ -653,9 +666,13 @@ def batch_detail(request, pk):
 def allocations(request):
     if request.method == "GET":
         qs = scoped(Allocation.objects.select_related("batch", "club"), request)
-        unused = dict(CouponUnit.objects.filter(status="ALLOCATED", allocation__isnull=False).values_list("allocation").annotate(n=Count("id")))
+        unused = dict(CouponUnit.objects.filter(USABLE_Q, allocation__isnull=False).values_list("allocation").annotate(n=Count("id")))
+        off = dict(CouponUnit.objects.filter(OFF_Q, status="ALLOCATED", allocation__isnull=False).values_list("allocation").annotate(n=Count("id")))
+        issued = dict(CouponUnit.objects.filter(status="ISSUED", allocation__isnull=False).values_list("allocation").annotate(n=Count("id")))
         return Response([{"id": a.id, "batch": a.batch.code, "batch_id": a.batch_id, "color": a.batch.color, "club": a.club.name, "club_id": a.club_id, "start": a.start_number,
-                          "end": a.end_number, "quantity": a.end_number - a.start_number + 1, "unused": unused.get(a.id, 0),
+                          "end": a.end_number, "quantity": a.end_number - a.start_number + 1, "unused": unused.get(a.id, 0), "off": off.get(a.id, 0),
+                          "issued": issued.get(a.id, 0), "is_active": a.is_active, "batch_active": a.batch.is_active,
+                          "batch_start": a.batch.start_number, "batch_end": a.batch.end_number, "remarks": a.remarks,
                           "date": d(a.created_at)} for a in qs])
     if not request.user.is_admin:
         raise Forbidden("Only the Super Admin can allocate coupons.")
@@ -665,6 +682,8 @@ def allocations(request):
         raise Rule("Choose a batch and a club.")
     if not club.is_active:
         raise Rule("Disabled clubs can't receive coupons.")
+    if not b.is_active:
+        raise Rule(f"{b.code} is deactivated. Activate it first to give its coupons to a club.")
     try:
         s, e = int(request.data.get("start")), int(request.data.get("end"))
     except (TypeError, ValueError):
@@ -704,6 +723,89 @@ def allocation_return(request, pk):
     return Response({"ok": True, "returned": n, "message": f"{n} unused coupons taken back from {a.club.name}."})
 
 
+@api_view(["PATCH"])
+@permission_classes([AdminOnly])
+def allocation_detail(request, pk):
+    """Switch a club range on/off, or change its numbers (From / To)."""
+    data = request.data
+    with transaction.atomic():
+        a = Allocation.objects.select_for_update().select_related("club", "batch").filter(pk=pk).first()
+        if not a:
+            raise Rule("That range doesn't exist.")
+        before = {"start": a.start_number, "end": a.end_number, "is_active": a.is_active}
+        msgs = []
+        if "start" in data or "end" in data:
+            try:
+                s, e = int(data.get("start", a.start_number)), int(data.get("end", a.end_number))
+            except (TypeError, ValueError):
+                raise Rule("Enter both coupon numbers.")
+            if s > e:
+                raise Rule("\"From\" must be smaller than \"To\".")
+            b = a.batch
+            if s < b.start_number or e > b.end_number:
+                raise Rule(f"{b.code} only has numbers #{b.start_number} – #{b.end_number}.")
+            mine = CouponUnit.objects.select_for_update(of=("self",)).filter(allocation=a)
+            # numbers leaving the range must not have been given out
+            leaving = mine.exclude(number__gte=s, number__lte=e)
+            gone = leaving.filter(status="ISSUED").order_by("number").first()
+            if gone:
+                raise Rule(f"#{gone.number} has already been issued, so it must stay in this range. Keep From / To around the issued coupons.")
+            # numbers joining the range must be free (not with any club)
+            joining = CouponUnit.objects.select_for_update(of=("self",)).filter(batch=b, number__gte=s, number__lte=e).exclude(allocation=a)
+            clash = joining.exclude(status="FREE").select_related("club").order_by("number").first()
+            if clash:
+                owner = clash.club.name if clash.club_id else "another range"
+                raise Rule(f"#{clash.number} already belongs to {owner}. A coupon can belong to only one club.")
+            n_out = leaving.update(status="FREE", allocation=None, club=None)
+            n_in = joining.update(status="ALLOCATED", allocation=a, club=a.club)
+            a.start_number, a.end_number = s, e
+            msgs.append(f"Range is now #{s} – #{e}" + (f" · {n_in} added" if n_in else "") + (f" · {n_out} taken back" if n_out else "") + ".")
+        if "is_active" in data:
+            a.is_active = bool(data.get("is_active"))
+            if a.is_active != before["is_active"]:
+                msgs.append(f"#{a.start_number} – #{a.end_number} at {a.club.name} is active again." if a.is_active else
+                            f"#{a.start_number} – #{a.end_number} at {a.club.name} deactivated. Its unused coupons can't be issued.")
+        if "remarks" in data:
+            a.remarks = text(data, "remarks", False)
+        a.updated_by = request.user
+        a.save()
+    after = {"start": a.start_number, "end": a.end_number, "is_active": a.is_active}
+    audit(request, "edit_range", "allocation", a, before=before, after=after, club=a.club)
+    return Response({"ok": True, **after, "message": " ".join(msgs) or "Saved."})
+
+
+@api_view(["POST"])
+@permission_classes([AdminOnly])
+def units_switch(request):
+    """Deactivate / activate single coupon numbers: {units: [ids]} or {batch, from, to}, with active true/false.
+    Coupons already given out aren't touched (pause those from the customer's page)."""
+    data = request.data
+    active = bool(data.get("active"))
+    if data.get("units"):
+        qs = CouponUnit.objects.filter(pk__in=[int(x) for x in data["units"] if str(x).isdigit()])
+    else:
+        b = PrintBatch.objects.filter(pk=data.get("batch")).first()
+        if not b:
+            raise Rule("Choose the batch.")
+        try:
+            s, e = int(data.get("from")), int(data.get("to") or data.get("from"))
+        except (TypeError, ValueError):
+            raise Rule("Enter the coupon numbers.")
+        if s > e:
+            s, e = e, s
+        if e - s > 20000:
+            raise Rule("At most 20,000 numbers at a time.")
+        qs = CouponUnit.objects.filter(batch=b, number__gte=s, number__lte=e)
+    issued = qs.filter(status="ISSUED").count()
+    n = qs.exclude(status="ISSUED").exclude(is_active=active).update(is_active=active)
+    audit(request, "activate_coupons" if active else "deactivate_coupons", "coupon_unit", None,
+          after={"count": n, "units": list(qs.values_list("id", flat=True)[:50])})
+    msg = f"{n} coupon{'s' if n != 1 else ''} {'activated' if active else 'deactivated'}."
+    if issued:
+        msg += f" {issued} already given out {'was' if issued == 1 else 'were'} left as they are."
+    return Response({"ok": True, "changed": n, "skipped_issued": issued, "message": msg})
+
+
 def _ranges(nums):
     out, s, p = [], None, None
     for n in sorted(nums):
@@ -726,7 +828,7 @@ def stock(request):
     if not club:
         raise Rule("Choose a club first.")
     by_batch = defaultdict(list)
-    for code, color, num in CouponUnit.objects.filter(club=club, status="ALLOCATED").values_list("batch__code", "batch__color", "number"):
+    for code, color, num in CouponUnit.objects.filter(USABLE_Q, club=club).values_list("batch__code", "batch__color", "number"):
         by_batch[(code, color)].append(num)
     return Response([{"batch": code, "color": color, "count": len(nums), "ranges": _ranges(nums)} for (code, color), nums in sorted(by_batch.items())])
 
@@ -738,7 +840,7 @@ def stock_find(request):
         n = int(request.query_params.get("number"))
     except (TypeError, ValueError):
         raise Rule("Enter the printed coupon number.")
-    hits = CouponUnit.objects.filter(club=club, status="ALLOCATED", number=n).select_related("batch")
+    hits = CouponUnit.objects.filter(USABLE_Q, club=club, number=n).select_related("batch")
     return Response([{"unit": u.id, "batch": u.batch.code, "color": u.batch.color, "number": u.number} for u in hits])
 
 
@@ -1088,11 +1190,13 @@ def issues(request):
         if not cust.coach:
             cust.coach = coach
             cust.save(update_fields=["coach"])
-        unit = CouponUnit.objects.select_for_update().select_related("batch").filter(pk=data.get("unit")).first()
+        unit = CouponUnit.objects.select_for_update(of=("self",)).select_related("batch", "allocation").filter(pk=data.get("unit")).first()
         if not unit or unit.club_id != club.id:
             raise Rule("That coupon isn't in this club's stock.")
         if unit.status != "ALLOCATED":
             raise Rule(f"{unit.label()} has already been issued.")
+        if not unit.switched_on:
+            raise Rule(f"{unit.label()} can't be issued: {unit.off_reason}. Use another coupon.")
         q = _purpose_link(request, cust, purpose)
         expires = timezone.localdate() + timedelta(days=unit.batch.valid_days)
         issue = CouponIssue.objects.create(unit=unit, customer=cust, club=club, purpose=purpose, coach=coach, created_by=request.user,
@@ -1371,7 +1475,7 @@ def dashboard(request):
     trials_done = trials_q.filter(day1=True, day2=True, day3=True).count()
     cvc_n = f(CvcMembership.objects.all()).count()
     customers_n = f(Customer.objects.filter(is_deleted=False)).count()
-    stock_n = f(CouponUnit.objects.filter(status="ALLOCATED")).count()
+    stock_n = f(CouponUnit.objects.filter(USABLE_Q)).count()
     successful_refs = f(ReferralVisit.objects.filter(
         Q(redemptions__day=2, redemptions__is_void=False) | Q(visitor__trial__isnull=False) | Q(visitor__cvc__isnull=False))).distinct().count()
     funnel = [["Coupons issued", issued], ["Referral visits", visits_n], ["Day 1 redeemed", d1], ["Day 2 redeemed", d2],

@@ -244,7 +244,8 @@ export function Coupons({ ctx }) {
 }
 
 const ds = (x) => (x ? new Date(x.length > 10 ? x : x + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—");
-const CSTATUS_PILL = { "Not allotted": "grey", "In stock": "grey", Waiting: "gold", "Friend registered": "warn", "Day 1 done": "warn", "Day 2 done": "good", Expired: "bad", Paused: "grey" };
+const CSTATUS_PILL = { "Not allotted": "grey", "In stock": "grey", Waiting: "gold", "Friend registered": "warn", "Day 1 done": "warn", "Day 2 done": "good", Expired: "bad", Paused: "grey", Deactivated: "bad" };
+export const BATCH_COLORS = ["#B48A2C", "#2F7D6D", "#6B5CA5", "#B5543A", "#2D6A9F", "#7A7F2A", "#B23A6B", "#3A8F3F"];
 
 export function CouponNumbers({ ctx, init }) {
   const batches = useLoad("batches");
@@ -255,6 +256,8 @@ export function CouponNumbers({ ctx, init }) {
   const [size, setSize] = useState("50");
   const [dq, setDq] = useState(f.q);
   const [moving, setMoving] = useState(null);
+  const [bulk, setBulk] = useState(null);
+  const [run, busy] = useAction();
   useEffect(() => { const t = setTimeout(() => setDq(f.q.trim()), 250); return () => clearTimeout(t); }, [f.q]);
   useEffect(() => { setPage(1); }, [f.batch, f.club, f.status, dq, sort, size]);
   const qstr = Object.entries({ ...f, q: dq, sort, page, size }).filter(([, v]) => v !== "" && v != null).map(([x, v]) => `${x}=${encodeURIComponent(v)}`).join("&");
@@ -264,8 +267,22 @@ export function CouponNumbers({ ctx, init }) {
   const club = (ctx.clubs || []).find((c) => String(c.id) === f.club);
   const statuses = data ? data.statuses : [];
   const openHolder = (r) => { ctx.switchWs(String(r.club_id)); setTimeout(() => ctx.go("customer", r.holder_id), 0); };
+  const canSwitch = (r) => ctx.isAdmin && !r.issue;
+  const offOnlyHere = (r) => r.status === "Deactivated" && !r.is_active;      // switched off one by one (not by batch / range)
+  async function flip(r) {
+    const on = r.status === "Deactivated";
+    if (on && !offOnlyHere(r)) return;                                           // the batch / range switch decides
+    const x = await run(() => api("units/switch", { method: "POST", body: { units: [r.unit], active: on } }), (y) => y.message);
+    if (x) reload();
+  }
+  const switchBtn = (r, wide) => canSwitch(r) && (r.status !== "Deactivated" || offOnlyHere(r))
+    ? <button className="chip" style={wide ? { width: "100%" } : null} disabled={busy} onClick={() => flip(r)}>{r.status === "Deactivated" ? "Activate" : "Deactivate"}</button>
+    : r.status === "Deactivated" && r.off_reason && r.is_active ? <span className="muted sm">{r.off_reason.replace(/^./, (c) => c.toUpperCase())}</span> : null;
   return (
     <>
+      {ctx.isAdmin && <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        <button className="btn ghost sm" style={{ width: "auto" }} onClick={() => setBulk({ batch: f.batch || String((batches.data || [])[0]?.id || ""), from: "", to: "", active: false })}>Deactivate or activate numbers…</button>
+      </div>}
       <section className="fbar">
         <div className="top2">
           <label className="sinp" htmlFor="cq"><Icon name="search" size={18} /><input id="cq" placeholder="Number, range (35-60), holder or friend" value={f.q} onChange={(e) => set("q", e.target.value)} autoComplete="off" /></label>
@@ -294,7 +311,7 @@ export function CouponNumbers({ ctx, init }) {
               <td className="r muted num">{ds(r.issued_at)}</td>
               <td className="r muted num">{ds(r.expires_on)}</td>
               <td className="clip">{r.friend || <span className="muted">—</span>}</td>
-              <td style={{ textAlign: "right" }}>{r.can_reassign && <button className="chip" onClick={() => setMoving(r)}>Give to another</button>}</td>
+              <td style={{ textAlign: "right" }}>{r.can_reassign && <button className="chip" onClick={() => setMoving(r)}>Give to another</button>}{switchBtn(r)}</td>
             </tr>)}
           </tbody></table></div>
           <div className="cards">{data.results.map((r) => (
@@ -304,10 +321,23 @@ export function CouponNumbers({ ctx, init }) {
                 {(r.expires_on || r.friend) && <i>{r.friend ? `Friend: ${r.friend}` : `Expires ${ds(r.expires_on)}`}</i>}</span>
               <span className={"pill " + (CSTATUS_PILL[r.status] || "grey")}>{r.status}</span>
               {r.can_reassign && <button className="chip" style={{ width: "100%" }} onClick={() => setMoving(r)}>Give to another customer</button>}
+              {switchBtn(r, true)}
             </div>))}</div>
           <Pager data={data} page={page} setPage={setPage} size={size} setSize={setSize} sizes={[25, 50, 100, 200]} />
         </>}
       </section>
+      {bulk && (
+        <Sheet title={bulk.active ? "Activate coupon numbers" : "Deactivate coupon numbers"} onClose={() => setBulk(null)}>
+          <form onSubmit={async (e) => { e.preventDefault(); const x = await run(() => api("units/switch", { method: "POST", body: bulk }), (y) => y.message); if (x) { setBulk(null); reload(); } }}
+            style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="seg" role="tablist"><button type="button" className={!bulk.active ? "on" : ""} onClick={() => setBulk({ ...bulk, active: false })}>Deactivate</button><button type="button" className={bulk.active ? "on" : ""} onClick={() => setBulk({ ...bulk, active: true })}>Activate</button></div>
+            <p className="muted" style={{ margin: 0 }}>{bulk.active ? "These numbers can be issued again." : "Damaged or lost leaflets: they can't be issued and are left out of club stock. Coupons already given out aren't changed (pause those from the customer's page)."}</p>
+            <Field label="Batch" id="ub" as="select" value={bulk.batch} onChange={(e) => setBulk({ ...bulk, batch: e.target.value })} required>{(batches.data || []).map((x) => <option key={x.id} value={x.id}>{x.code}{x.name ? " · " + x.name : ""} · #{x.start}–#{x.end}</option>)}</Field>
+            <div className="btns"><Field label="From #" id="uf" kind="number" value={bulk.from} onChange={(e) => setBulk({ ...bulk, from: e.target.value })} required /><Field label="To # (blank = just one)" id="ut" kind="number" value={bulk.to} onChange={(e) => setBulk({ ...bulk, to: e.target.value })} /></div>
+            <div className="btns"><button type="button" className="btn ghost" onClick={() => setBulk(null)}>Cancel</button><button className={"btn" + (bulk.active ? "" : " danger")} disabled={busy}>{bulk.active ? "Activate" : "Deactivate"}</button></div>
+          </form>
+        </Sheet>
+      )}
       {moving && (
         <Sheet title={`Give ${moving.label} to another customer`} onClose={() => setMoving(null)} wide>
           <IssueFlow ctx={{ ...ctx, club: moving.club_id, clubName: moving.club }} d={{ ...moving, issue: moving.issue }}
@@ -327,6 +357,8 @@ function BatchesAndRanges({ ctx, see }) {
   const [del, setDel] = useState(null);
   const [valid, setValid] = useState(null);
   const [taking, setTaking] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [offBatch, setOffBatch] = useState(null);
   const [rq, setRq] = useState("");
   const [rsort, setRsort] = useState("club");
   if (b.error || a.error) return <p className="err">{b.error || a.error}</p>;
@@ -347,10 +379,18 @@ function BatchesAndRanges({ ctx, see }) {
           <p className="lbl">Print batches</p>
           {b.data.length === 0 && <Empty>No batches yet. Add the first print batch.</Empty>}
           {b.data.map((x) => (
-            <div key={x.id} className="card">
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><span style={{ width: 12, height: 12, borderRadius: 3, background: x.color }} /><b style={{ flex: 1 }}>{x.code}{x.name ? " · " + x.name : ""}</b><span className="tag grey">#{x.start} – #{x.end}</span></div>
-              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: "var(--muted)" }}><span>{x.quantity} printed</span><span>{x.with_clubs} with clubs</span><span>{x.issued} issued</span><span>{x.free} not allocated</span></div>
+            <div key={x.id} className={"card bcard" + (x.is_active ? "" : " off")} style={{ "--bc": x.color }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><span className="bsw" style={{ background: x.color }} /><b style={{ flex: 1 }}>{x.code}{x.name ? " · " + x.name : ""}</b>
+                {!x.is_active && <span className="pill bad">Deactivated</span>}<span className="tag grey">#{x.start} – #{x.end}</span></div>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13, color: "var(--muted)" }}><span>{x.quantity} printed</span><span>{x.with_clubs} with clubs</span><span>{x.issued} issued</span><span>{x.free} not allocated</span>{x.is_active && x.off > 0 && <span>{x.off} deactivated</span>}</div>
               <div className="rowflex"><span className="pill gold">Valid {x.valid_days} days after issue</span><button className="linkbtn" onClick={() => setValid({ ...x, v: String(x.valid_days) })}>Change</button><span style={{ flex: 1 }} /><button className="btn ghost sm" onClick={() => see({ batch: String(x.id) })}>See its coupons →</button></div>
+              <div className="rowflex">
+                <span className="swatches" role="group" aria-label={`Colour for ${x.code}`}>{BATCH_COLORS.map((c) => <button key={c} type="button" aria-label={"Colour " + c} className={c === x.color ? "on" : ""} style={{ background: c }} disabled={busy}
+                  onClick={async () => { if (c !== x.color && await run(() => api(`batches/${x.id}`, { method: "PATCH", body: { color: c } }), `${x.code} colour changed.`)) { b.reload(); a.reload(); } }} />)}</span>
+                <span style={{ flex: 1 }} />
+                {x.is_active ? <button className="chip" disabled={busy} onClick={() => setOffBatch(x)}>Deactivate batch</button>
+                  : <button className="chip" disabled={busy} onClick={async () => { if (await run(() => api(`batches/${x.id}`, { method: "PATCH", body: { is_active: true } }), (y) => y.message)) { b.reload(); a.reload(); ctx.refreshClubs(); } }}>Activate batch</button>}
+              </div>
               {x.deletable ? <button className="btn danger" style={{ alignSelf: "flex-start" }} onClick={() => setDel(x)}>Delete batch permanently</button>
                 : <span className="tag gold" style={{ alignSelf: "flex-start" }}><Icon name="lock" size={12} width={2} />In use ({x.issued} issued) · can't be deleted</span>}
             </div>
@@ -371,14 +411,15 @@ function BatchesAndRanges({ ctx, see }) {
               return (
                 <div className="tbl-wrap"><table style={{ minWidth: 520 }}><thead><tr>
                   <SortTh label="Club" k="club" desc="-club" sort={rsort} setSort={setRsort} /><SortTh label="Batch" k="batch" desc="-batch" sort={rsort} setSort={setRsort} />
-                  <SortTh label="Numbers" k="numbers" desc="-numbers" sort={rsort} setSort={setRsort} /><SortTh label="Unused" k="-unused" desc="unused" sort={rsort} setSort={setRsort} r /><th />
+                  <SortTh label="Numbers" k="numbers" desc="-numbers" sort={rsort} setSort={setRsort} /><SortTh label="Unused" k="-unused" desc="unused" sort={rsort} setSort={setRsort} r /><th style={{ textAlign: "right" }} />
                 </tr></thead><tbody>
-                  {rows.map((x) => <tr key={x.id}>
+                  {rows.map((x) => <tr key={x.id} className={x.is_active && x.batch_active ? "" : "rowoff"}>
                     <td><button className="linkbtn" onClick={() => see({ club: String(x.club_id) })}>{x.club}</button></td>
-                    <td><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id) })}>{x.batch}</button></td>
-                    <td className="num"><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id), club: String(x.club_id), q: `${x.start}-${x.end}` })}>#{x.start} – #{x.end}</button></td>
-                    <td className="r num">{x.unused} of {x.quantity}</td>
-                    <td style={{ textAlign: "right" }}>{x.unused > 0 && <button className="chip" onClick={() => setTaking(x)}>Take back unused</button>}</td></tr>)}
+                    <td style={{ whiteSpace: "nowrap" }}><span className="cdot" style={{ background: x.color }} /><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id) })}>{x.batch}</button></td>
+                    <td className="num"><button className="linkbtn" onClick={() => see({ batch: String(x.batch_id), club: String(x.club_id), q: `${x.start}-${x.end}` })}>#{x.start} – #{x.end}</button>
+                      {!x.is_active ? <div><span className="pill bad">Deactivated</span></div> : !x.batch_active ? <div><span className="pill bad">Batch deactivated</span></div> : null}</td>
+                    <td className="r num">{x.unused} of {x.quantity}{x.off > 0 && <div className="muted sm">{x.off} deactivated</div>}</td>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><button className="chip" onClick={() => setEditing({ ...x, s: String(x.start), e: String(x.end) })}>Edit</button>{x.unused > 0 && <> <button className="chip" onClick={() => setTaking(x)}>Take back</button></>}</td></tr>)}
                 </tbody></table></div>
               );
             })()}
@@ -394,6 +435,13 @@ function BatchesAndRanges({ ctx, see }) {
           <div className="btns"><button className="btn ghost" onClick={() => setValid(null)}>Cancel</button><button className="btn" disabled={busy} onClick={async () => { const r = await run(() => api(`batches/${valid.id}`, { method: "PATCH", body: { valid_days: valid.v } }), `${valid.code}: coupons now valid ${valid.v} days after issue.`); if (r) { setValid(null); b.reload(); } }}>Save</button></div>
         </Sheet>
       )}
+      {editing && <RangeEdit x={editing} setX={setEditing} busy={busy} run={run} done={() => { setEditing(null); a.reload(); b.reload(); ctx.refreshClubs(); }} all={a.data} />}
+      {offBatch && (
+        <Sheet title={`Deactivate ${offBatch.code}?`} onClose={() => setOffBatch(null)}>
+          <p style={{ margin: 0 }}>Its {offBatch.with_clubs} unused coupons at clubs can't be issued and are left out of club stock. Coupons already given out ({offBatch.issued}) keep working. You can activate it again any time.</p>
+          <div className="btns"><button className="btn ghost" onClick={() => setOffBatch(null)}>Cancel</button><button className="btn danger" disabled={busy} onClick={async () => { const x = offBatch; setOffBatch(null); if (await run(() => api(`batches/${x.id}`, { method: "PATCH", body: { is_active: false } }), (y) => y.message)) { b.reload(); a.reload(); ctx.refreshClubs(); } }}>Deactivate</button></div>
+        </Sheet>
+      )}
       {taking && (
         <Sheet title={`Take back from ${taking.club}?`} onClose={() => setTaking(null)}>
           <p style={{ margin: 0 }}>{taking.unused} unused coupons from {taking.batch} #{taking.start} – #{taking.end} go back to the batch, so you can allocate them again. Coupons already issued stay with the club.</p>
@@ -407,6 +455,38 @@ function BatchesAndRanges({ ctx, see }) {
         </Sheet>
       )}
     </>
+  );
+}
+
+function RangeEdit({ x, setX, busy, run, done, all }) {
+  const ns = parseInt(x.s, 10), ne = parseInt(x.e, 10);
+  let msg = "", ok = false;
+  if (isNaN(ns) || isNaN(ne)) msg = "Enter both numbers.";
+  else if (ns > ne) msg = "“From” must be smaller than “To”.";
+  else if (ns < x.batch_start || ne > x.batch_end) msg = `${x.batch} only has numbers #${x.batch_start} – #${x.batch_end}.`;
+  else {
+    const clash = all.find((o) => o.id !== x.id && o.batch_id === x.batch_id && ns <= o.end && ne >= o.start);
+    if (clash) msg = `#${Math.max(ns, clash.start)} – #${Math.min(ne, clash.end)} already belong to ${clash.club}.`;
+    else if (ns === x.start && ne === x.end) msg = "No change to the numbers.";
+    else {
+      const add = Math.max(0, x.start - ns) + Math.max(0, ne - x.end), cut = Math.max(0, ns - x.start) + Math.max(0, x.end - ne);
+      msg = `${x.club} will have ${x.batch} #${ns} – #${ne} (${ne - ns + 1} coupons)` + (add ? ` · ${add} added` : "") + (cut ? ` · ${cut} taken back` : "") + ".";
+      ok = true;
+    }
+  }
+  const save = async (body, m) => { if (await run(() => api(`allocations/${x.id}`, { method: "PATCH", body }), (y) => y.message || m)) done(); };
+  return (
+    <Sheet title={`Edit range · ${x.club}`} onClose={() => setX(null)}>
+      <p className="muted" style={{ margin: 0 }}><span className="cdot" style={{ background: x.color }} />{x.batch} · now #{x.start} – #{x.end} · {x.issued} issued, {x.unused} unused. Numbers you remove go back to the batch; issued coupons must stay inside the range.</p>
+      <div className="btns"><Field label="From #" id="rs" kind="number" value={x.s} onChange={(e) => setX({ ...x, s: e.target.value })} /><Field label="To #" id="re" kind="number" value={x.e} onChange={(e) => setX({ ...x, e: e.target.value })} /></div>
+      <div className={"banner " + (ok ? "ok" : msg === "No change to the numbers." ? "info" : "bad")}>{msg}</div>
+      <button className="btn" disabled={!ok || busy} onClick={() => save({ start: ns, end: ne })}>Save range</button>
+      <div className="sep" />
+      <p className="lbl" style={{ margin: 0 }}>Switch this range</p>
+      <p className="muted" style={{ margin: 0 }}>{x.is_active ? "Deactivating stops its unused coupons from being issued and leaves them out of the club's stock. Coupons already given out keep working." : "This range is deactivated. Activate it to let the club issue its coupons again."}</p>
+      {x.is_active ? <button className="btn danger" disabled={busy} onClick={() => save({ is_active: false })}>Deactivate range</button>
+        : <button className="btn ghost" disabled={busy} onClick={() => save({ is_active: true })}>Activate range</button>}
+    </Sheet>
   );
 }
 
@@ -466,7 +546,8 @@ export function Allocate({ ctx, arg }) {
     );
   }
   const active = cl.data.filter((c) => c.is_active);
-  const bt = b.data.find((x) => x.id === batch) || b.data[0];
+  const usable = b.data.filter((x) => x.is_active);
+  const bt = usable.find((x) => x.id === batch) || usable[0] || b.data[0];
   const taken = a.data.filter((x) => x.batch === bt.code);
   const maxEnd = taken.reduce((m, x) => Math.max(m, x.end), bt.start - 1);
   const ns = parseInt(s, 10), ne = parseInt(e, 10);
@@ -500,7 +581,7 @@ export function Allocate({ ctx, arg }) {
         </Field>
         {!active.length && <p className="muted">No active clubs yet. Add clubs first (Clubs or Import from Excel).</p>}
         <p className="lbl" style={{ marginTop: 6 }}>2 · Print batch</p>
-        <div className="chips">{b.data.map((x) => <button key={x.id} className={"chip" + (bt.id === x.id ? " on" : "")} onClick={() => setBatch(x.id)}>{x.code}</button>)}</div>
+        <div className="chips">{b.data.map((x) => <button key={x.id} className={"chip" + (bt.id === x.id ? " on" : "")} disabled={!x.is_active} title={x.is_active ? "" : "Deactivated"} onClick={() => setBatch(x.id)}><span className="cdot" style={{ background: x.color }} />{x.code}{x.is_active ? "" : " · deactivated"}</button>)}</div>
         <p className="muted">{maxEnd < bt.end ? <>Next free numbers in {bt.code}: #{maxEnd + 1} – #{bt.end} <button type="button" className="linkbtn" style={{ display: "inline", padding: 0 }} onClick={nextFree}>Use next free</button></> : `Every number in ${bt.code} is allocated. Print a new batch.`}</p>
         <p className="lbl" style={{ marginTop: 6 }}>3 · Coupon numbers</p>
         <div className="btns"><Field label="From #" id="as" kind="number" value={s} onChange={(x) => setS(x.target.value)} /><Field label="To #" id="ae" kind="number" value={e} onChange={(x) => setE(x.target.value)} /></div>

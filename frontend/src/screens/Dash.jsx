@@ -229,7 +229,7 @@ export function Leaderboard({ clubs, ctx }) {
 
 // ------------------------------------------------------------------ Coupon inventory
 export function Inventory({ inv, ctx }) {
-  const segs = [["Not allotted", inv.free, "#D9D3C4"], ["In club stock", inv.with_clubs, "#7FB3A5"], ["Waiting for a friend", inv.waiting, "#D9B865"], ["Friend came", inv.used, "#0F5B48"], ["Expired", inv.expired, "#C77B72"]];
+  const segs = [["Not allotted", inv.free, "#D9D3C4"], ["In club stock", inv.with_clubs, "#7FB3A5"], ["Deactivated", inv.off || 0, "#9AA19D"], ["Waiting for a friend", inv.waiting, "#D9B865"], ["Friend came", inv.used, "#0F5B48"], ["Expired", inv.expired, "#C77B72"]].filter(([l, v]) => l !== "Deactivated" || v);
   const total = Math.max(inv.printed, 1);
   return (
     <section className="panel dx-inv">
@@ -286,8 +286,8 @@ export function StockGauge({ stock }) {
       <div className="big"><span className="num">{fmt(stock.stock)}</span><small>coupons left{days != null ? ` · about ${days} days at this pace` : ""}</small></div>
       <div className={"meter " + tone}><i style={{ width: f * 100 + "%" }} /><span className="tk" style={{ left: (14 / scale) * 100 + "%" }} title="2 weeks" /></div>
       <div className="mt"><span>0</span><span>2 wks</span><span>{scale}+ days</span></div>
-      <div className="chips">{stock.batches.map((b) => <span key={b.batch} className="dx-chip num">{b.batch} #{b.first}–#{b.last} · {b.count}</span>)}</div>
-      <p className="dx-note-l">{stock.batches.length ? `${stock.issued_30} issued in the last 30 days${stock.valid_days.length ? ` · valid ${stock.valid_days.join(" / ")} days after issue` : ""}` : "No coupons yet. The Super Admin allocates a range."}</p>
+      <div className="chips">{stock.batches.map((b) => <span key={b.batch} className="dx-chip num stock-chip" style={b.color ? { "--bc": b.color } : null} title={`Valid ${b.valid_days} days after issue`}><i className="cdot" style={{ background: b.color, margin: 0 }} />{b.batch} {b.first === b.last ? `#${b.first}` : `#${b.first}–#${b.last}`} · {b.count}</span>)}</div>
+      <p className="dx-note-l">{stock.batches.length ? `${stock.issued_30} issued in the last 30 days${stock.valid_days.length ? ` · valid ${stock.valid_days.join(" / ")} days after issue` : ""}${stock.off ? ` · ${stock.off} deactivated, not counted` : ""}` : stock.off ? `No coupons to issue. ${stock.off} deactivated.` : "No coupons yet. The Super Admin allocates a range."}</p>
     </section>
   );
 }

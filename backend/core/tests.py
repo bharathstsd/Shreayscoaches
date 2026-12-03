@@ -673,3 +673,139 @@ class ValidationTests(FlowBase):
         self.assertEqual((c.herbalife_id, c.upline_herbalife_id), ("W1234567", "W2000002"))
         self.assertIn("Upline", self.ow.post("/api/coaches", {"name": "Bala", "mobile": "9555500012", "herbalife_id": "W7654321",
                                                               **up, "upline_name": "U2"}, format="json").data["error"])
+
+
+class CouponSwitchTests(FlowBase):
+    def stock(self):
+        return self.ow.get(f"/api/dash?range=d30").data["stock"]
+
+    def test_batch_range_and_single_switches(self):
+        self.assertEqual(self.stock()["stock"], 50)
+        u3 = self.unit(self.b["code"], 3)
+        # single coupon
+        r = self.ad.post("/api/units/switch", {"units": [u3], "active": False}, format="json")
+        self.assertEqual(r.data["changed"], 1)
+        self.assertEqual(self.stock()["stock"], 49)
+        self.assertEqual(self.stock()["off"], 1)
+        self.assertIn("can't be issued", self.issue(self.ow, self.ravi, 3).data["error"])
+        self.assertEqual(self.ow.get("/api/desk?number=3").data["state"], "off")
+        self.assertEqual(self.as_(self.owner).post("/api/units/switch", {"units": [u3], "active": True}, format="json").status_code, 403)
+        # the next suggested coupon skips switched-off ones
+        self.ad.post("/api/units/switch", {"batch": self.b["id"], "from": 1, "to": 2, "active": False}, format="json")
+        self.assertEqual(self.ow.get("/api/desk/next").data["number"], 4)
+        # range
+        al = Allocation.objects.get(club=self.a)
+        self.ad.patch(f"/api/allocations/{al.id}", {"is_active": False}, format="json")
+        self.assertEqual(self.stock()["stock"], 0)
+        self.assertIn("range", self.issue(self.ow, self.ravi, 10).data["error"])
+        self.ad.patch(f"/api/allocations/{al.id}", {"is_active": True}, format="json")
+        self.assertEqual(self.stock()["stock"], 47)
+        # batch: issued coupons keep working, unused ones stop
+        self.assertEqual(self.issue(self.ow, self.ravi, 10).status_code, 201)
+        r = self.ad.patch(f"/api/batches/{self.b['id']}", {"is_active": False}, format="json")
+        self.assertFalse(r.data["is_active"])
+        self.assertEqual(self.stock()["stock"], 0)
+        self.assertEqual(self.ow.get("/api/desk?number=10").data["state"], "waiting")
+        self.assertIn("deactivated", self.issue(self.ow, self.suresh, 11).data["error"])
+        rows = self.ad.get(f"/api/list/coupons?batch={self.b['id']}&status=off").data
+        self.assertEqual(rows["total"], CouponUnit.objects.filter(batch_id=self.b["id"]).exclude(status="ISSUED").count())
+        self.ad.patch(f"/api/batches/{self.b['id']}", {"is_active": True, "color": "#2D6A9F"}, format="json")
+        self.assertEqual(self.stock()["batches"][0]["color"], "#2D6A9F")
+        self.assertEqual(self.ad.patch(f"/api/batches/{self.b['id']}", {"color": "red"}, format="json").status_code, 400)
+
+    def test_edit_range(self):
+        al = Allocation.objects.get(club=self.a)
+        self.assertEqual(self.issue(self.ow, self.ravi, 40).status_code, 201)
+        r = self.ad.patch(f"/api/allocations/{al.id}", {"start": 1, "end": 30}, format="json")
+        self.assertIn("#40 has already been issued", r.data["error"])
+        r = self.ad.patch(f"/api/allocations/{al.id}", {"start": 11, "end": 60}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(CouponUnit.objects.filter(allocation=al).count(), 50)
+        self.assertEqual(CouponUnit.objects.get(batch_id=self.b["id"], number=5).status, "FREE")
+        self.assertEqual(CouponUnit.objects.get(batch_id=self.b["id"], number=55).club_id, self.a.id)
+        # can't swallow another club's numbers
+        self.alloc(self.ad, self.b["id"], Club.objects.get(name="Club B"), 61, 70)
+        r = self.ad.patch(f"/api/allocations/{al.id}", {"start": 11, "end": 65}, format="json")
+        self.assertIn("already belongs", r.data["error"])
+        self.assertEqual(self.ow.patch(f"/api/allocations/{al.id}", {"end": 59}, format="json").status_code, 403)
+
+
+class PastRecordsTests(FlowBase):
+    def ago(self, n):
+        return (timezone.localdate() - timedelta(days=n)).strftime("%d/%m/%Y")
+
+    def test_old_coupon_with_friend_and_days(self):
+        r = self.ow.post("/api/past/coupon", {"number": 5, "purpose": "Trial", "issued_on": self.ago(20), "holder_name": "Lakshmi",
+                                              "holder_mobile": "9876500001", "friend_name": "Ramesh", "friend_mobile": "9876500002",
+                                              "day1": self.ago(18), "day2": self.ago(17)}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        i = CouponIssue.objects.get(pk=r.data["issue"])
+        self.assertEqual(timezone.localtime(i.created_at).date(), timezone.localdate() - timedelta(days=20))
+        self.assertEqual(i.customer.trial.start_date, timezone.localdate() - timedelta(days=20))
+        friend = Customer.objects.get(mobile="9876500002")
+        self.assertEqual(timezone.localtime(friend.created_at).date(), timezone.localdate() - timedelta(days=18))
+        self.assertEqual(sorted(Redemption.objects.filter(visit__visitor=friend).values_list("day", flat=True)), [1, 2])
+        self.assertEqual(self.ow.get("/api/desk?number=5").data["state"], "done")
+        # the same coupon twice, friend twice, future dates, bad order
+        self.assertIn("already in the app", self.ow.post("/api/past/coupon", {"number": 5, "purpose": "CVC", "issued_on": self.ago(3),
+                                                                             "holder_name": "X Y", "holder_mobile": "9876500003"}, format="json").data["error"])
+        base = {"purpose": "CVC", "holder_name": "Suresh", "holder_mobile": "9000022334"}
+        self.assertIn("future", self.ow.post("/api/past/coupon", {**base, "number": 6, "issued_on": "01/01/2099"}, format="json").data["error"])
+        self.assertIn("later date", self.ow.post("/api/past/coupon", {**base, "number": 6, "issued_on": self.ago(9), "friend_name": "Gita",
+                                                                     "friend_mobile": "9876500009", "day1": self.ago(5), "day2": self.ago(5)}, format="json").data["error"])
+        self.assertIn("another coupon", self.ow.post("/api/past/coupon", {**base, "number": 6, "issued_on": self.ago(9), "friend_name": "Ramesh",
+                                                                         "friend_mobile": "9876500002", "day1": self.ago(5)}, format="json").data["error"])
+        self.assertFalse(CouponIssue.objects.filter(unit__number=6).exists())      # nothing half-saved
+        self.assertEqual(self.sp.post("/api/past/coupon", {**base, "number": 6, "issued_on": self.ago(9)}, format="json").status_code, 403)
+        # CVC for a non-member marks them as member from that date
+        r = self.ow.post("/api/past/coupon", {**base, "number": 6, "issued_on": self.ago(9)}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(Customer.objects.get(pk=self.suresh).cvc.start_date, timezone.localdate() - timedelta(days=9))
+
+    def test_dates_page(self):
+        self.ow.post("/api/past/coupon", {"number": 7, "purpose": "Trial", "issued_on": self.ago(30), "holder_name": "Asha",
+                                          "holder_mobile": "9876500011", "friend_name": "Bindu", "friend_mobile": "9876500012"}, format="json")
+        b = Customer.objects.get(mobile="9876500012")
+        rows = self.ow.get("/api/past/dates").data["results"]
+        self.assertIn(b.id, [x["id"] for x in rows])
+        r = self.ow.post(f"/api/past/dates/{b.id}", {"d1": self.ago(25), "d2": self.ago(24), "trial_start": self.ago(23),
+                                                     "t1": self.ago(23), "t2": self.ago(22), "t3": self.ago(21)}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["visit"]["d2"], (timezone.localdate() - timedelta(days=24)).isoformat())
+        b.refresh_from_db()
+        self.assertTrue(b.trial.is_completed)
+        self.assertIn("later date", self.ow.post(f"/api/past/dates/{b.id}", {"t2": self.ago(23)}, format="json").data["error"])
+        self.assertIn("Day 2 needs", self.ow.post(f"/api/past/dates/{b.id}", {"d1": ""}, format="json").data["error"])
+        self.assertIn("future", self.ow.post(f"/api/past/dates/{b.id}", {"d2": "01/01/2099"}, format="json").data["error"])
+        self.assertIn("Joined date", self.ow.post(f"/api/past/dates/{b.id}", {"joined": self.ago(2)}, format="json").data["error"])
+        r = self.ow.post(f"/api/past/dates/{b.id}", {"d2": ""}, format="json")                # clear Day 2
+        self.assertIsNone(r.data["visit"]["d2"])
+        self.assertEqual(self.sp.post(f"/api/past/dates/{b.id}", {"d2": self.ago(20)}, format="json").status_code, 403)
+
+    def test_excel_import_checks_then_brings_in(self):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import load_workbook
+        t = self.ow.get("/api/past/template")
+        wb = load_workbook(BytesIO(b"".join(t.streaming_content) if hasattr(t, "streaming_content") else t.content))
+        ws = wb["Old coupons"]
+        ws.delete_rows(2, 2)
+        ws.append([8, "", "Trial", self.ago(10), "Meena", "9876500021", "Kavya", "9876500022", self.ago(9), ""])
+        ws.append([9, "", "Weekly", self.ago(4), "Meena", "9876500021", "", "", "", ""])
+        ws.append([999, "", "Trial", self.ago(4), "Nobody", "9876500023", "", "", "", ""])     # not in the club's range
+        def up(commit):
+            buf = BytesIO(); wb.save(buf)
+            return self.ow.post("/api/past/import", {"file": SimpleUploadedFile("o.xlsx", buf.getvalue()), "commit": commit}, format="multipart")
+        r = up("1")
+        self.assertFalse(r.data["ok"])
+        self.assertTrue(any("Row 4" in e for e in r.data["errors"]))
+        self.assertFalse(CouponIssue.objects.exists())                 # all or nothing
+        ws.delete_rows(4)
+        r = up("0")
+        self.assertTrue(r.data["ok"], r.data)
+        self.assertFalse(CouponIssue.objects.exists())                 # check only
+        r = up("1")
+        self.assertTrue(r.data["created"], r.data)
+        self.assertEqual(CouponIssue.objects.count(), 2)
+        self.assertTrue(Customer.objects.get(mobile="9876500021").weekly_results.filter(award_approved=True).exists())

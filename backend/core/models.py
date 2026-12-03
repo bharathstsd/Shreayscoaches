@@ -89,6 +89,7 @@ class PrintBatch(Tracked):
     print_date = models.DateField(null=True, blank=True)
     color = models.CharField(max_length=9, default="#B48A2C")
     valid_days = models.PositiveSmallIntegerField(default=30)   # coupon validity, counted from the day it is issued
+    is_active = models.BooleanField(default=True)               # deactivated: its unissued coupons can't be issued
 
     class Meta:
         ordering = ["code"]
@@ -105,6 +106,7 @@ class Allocation(Tracked):
     start_number = models.PositiveIntegerField()
     end_number = models.PositiveIntegerField()
     remarks = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True)               # deactivated range: its unissued coupons can't be issued
 
     class Meta:
         ordering = ["batch__code", "start_number"]
@@ -118,6 +120,7 @@ class CouponUnit(models.Model):
     status = models.CharField(max_length=10, default=FREE, db_index=True)
     allocation = models.ForeignKey(Allocation, null=True, blank=True, on_delete=models.SET_NULL, related_name="units")
     club = models.ForeignKey(Club, null=True, blank=True, on_delete=models.PROTECT, related_name="units")
+    is_active = models.BooleanField(default=True)               # a single leaflet switched off (damaged, lost before issue)
 
     class Meta:
         ordering = ["batch__code", "number"]
@@ -125,6 +128,24 @@ class CouponUnit(models.Model):
 
     def label(self):
         return f"{self.batch.code} #{self.number}"
+
+    @property
+    def switched_on(self):
+        """False when this coupon, its batch or its club range is deactivated."""
+        return self.is_active and self.batch.is_active and (self.allocation_id is None or self.allocation.is_active)
+
+    @property
+    def off_reason(self):
+        if not self.batch.is_active:
+            return f"batch {self.batch.code} is deactivated"
+        if self.allocation_id and not self.allocation.is_active:
+            return f"the range #{self.allocation.start_number}–#{self.allocation.end_number} is deactivated"
+        return "this coupon is deactivated" if not self.is_active else ""
+
+
+ON_Q = Q(is_active=True, batch__is_active=True) & (Q(allocation__isnull=True) | Q(allocation__is_active=True))
+OFF_Q = Q(is_active=False) | Q(batch__is_active=False) | Q(allocation__is_active=False)
+USABLE_Q = Q(status="ALLOCATED") & ON_Q        # can be issued right now
 
 
 class Customer(Tracked):

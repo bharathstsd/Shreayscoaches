@@ -12,7 +12,7 @@ from .auth import NotSupervisor
 from .errors import Rule
 from .helpers import d, issue_status, read_club, trial_state as _tstate
 from .models import (Allocation, Club, Coach, CouponIssue, CouponUnit, Customer, CvcMembership, PasswordResetRequest,
-                     PrintBatch, Redemption, ReferralVisit, Trial, User, WeeklyResult)
+                     PrintBatch, Redemption, ReferralVisit, Trial, User, WeeklyResult, ON_Q, OFF_Q, USABLE_Q)
 
 
 def _need_club(request):
@@ -44,6 +44,8 @@ def _desk_unit(unit, club, user):
     b = unit.batch
     base = {"unit": unit.id, "batch": b.code, "color": b.color, "number": unit.number, "label": unit.label(), "valid_days": b.valid_days}
     if unit.status == "ALLOCATED":
+        if not unit.switched_on:
+            return {**base, "state": "off", "reason": unit.off_reason}
         return {**base, "state": "stock", "expires_if_issued_today": d(today + timedelta(days=b.valid_days))}
     i = CouponIssue.objects.select_related("customer", "coach").get(unit=unit)
     out = {**base, "issue": i.id, "holder": i.customer.name, "holder_id": i.customer_id, "holder_mobile": i.customer.mobile,
@@ -81,7 +83,7 @@ def _desk_unit(unit, club, user):
 def desk_next(request):
     """The next coupon number in this club's stock (to suggest when issuing)."""
     club = _need_club(request)
-    u = CouponUnit.objects.filter(club=club, status="ALLOCATED").select_related("batch").order_by("batch__code", "number").first()
+    u = CouponUnit.objects.filter(USABLE_Q, club=club).select_related("batch").order_by("batch__code", "number").first()
     if not u:
         return Response({"number": None})
     return Response({"number": u.number, "batch": u.batch.code, "batch_id": u.batch_id, "label": u.label()})
@@ -95,7 +97,7 @@ def desk(request):
         n = int(str(request.query_params.get("number", "")).lstrip("#"))
     except ValueError:
         raise Rule("Type the number printed on the coupon.")
-    units = list(CouponUnit.objects.filter(club=club, number=n).select_related("batch").order_by("batch__code"))
+    units = list(CouponUnit.objects.filter(club=club, number=n).select_related("batch", "allocation").order_by("batch__code"))
     bid = request.query_params.get("batch")
     if bid:
         units = [u for u in units if str(u.batch_id) == str(bid) or u.batch.code == bid]
@@ -107,7 +109,7 @@ def desk(request):
         return Response({"state": "missing", "number": n})
     if len(units) > 1:
         return Response({"state": "choose", "number": n, "choices": [{"batch_id": u.batch_id, "batch": u.batch.code, "color": u.batch.color,
-                                                                       "status": "In stock" if u.status == "ALLOCATED" else "Issued"} for u in units]})
+                                                                       "status": ("In stock" if u.switched_on else "Deactivated") if u.status == "ALLOCATED" else "Issued"} for u in units]})
     return Response(_desk_unit(units[0], club, request.user))
 
 
@@ -140,7 +142,7 @@ def _stage(c):
 def _cust_row(c, admin):
     return {"id": c.id, "name": c.name, "mobile": c.mobile, "stage": _stage(c), "coach": c.coach.name if c.coach else None,
             "coach_id": c.coach_id, "joined": d(c.created_at), "invited": getattr(c, "invited", None),
-            "club": c.club.name if admin else None, "club_id": c.club_id}
+            "club": c.club.name if admin else None, "club_id": c.club_id, "created_by": c.created_by_id}
 
 
 def _text_q(q, *fields):
@@ -284,7 +286,7 @@ def customer_list(request):
     return Response({"total": total, "counts": counts, "page": page, "pages": pages, "size": size, "results": rows})
 
 
-COUPON_STATUS = [("free", "Not allotted"), ("stock", "In club stock"), ("waiting", "Waiting for friend"), ("used", "Friend came"),
+COUPON_STATUS = [("free", "Not allotted"), ("stock", "In club stock"), ("off", "Deactivated"), ("waiting", "Waiting for friend"), ("used", "Friend came"),
                  ("expired", "Expired"), ("paused", "Paused")]
 
 
@@ -292,7 +294,8 @@ def _coupon_status_q(key, today):
     unused = Q(status="ISSUED", issue__visit__isnull=True)
     return {
         "free": Q(status="FREE"),
-        "stock": Q(status="ALLOCATED"),
+        "stock": USABLE_Q,
+        "off": Q(status__in=["FREE", "ALLOCATED"]) & OFF_Q,
         "issued": Q(status="ISSUED"),
         "used": Q(status="ISSUED", issue__visit__isnull=False),
         "paused": unused & Q(issue__is_paused=True),
@@ -312,7 +315,7 @@ def coupon_list(request):
     admin = request.user.is_admin and not club
     p = request.query_params
     today = timezone.localdate()
-    qs = CouponUnit.objects.select_related("batch", "club", "issue__customer", "issue__coach", "issue__visit__visitor")
+    qs = CouponUnit.objects.select_related("batch", "club", "allocation", "issue__customer", "issue__coach", "issue__visit__visitor")
     if club:
         qs = qs.filter(club=club)
     elif p.get("club"):
@@ -351,7 +354,9 @@ def coupon_list(request):
     for u in qs.order_by(*COUPON_SORTS.get(p.get("sort"), COUPON_SORTS["number"]))[(page - 1) * size: page * size]:
         i = getattr(u, "issue", None) if u.status == "ISSUED" else None
         v = getattr(i, "visit", None) if i else None
-        if u.status == "FREE":
+        if u.status != "ISSUED" and not u.switched_on:
+            status = "Deactivated"
+        elif u.status == "FREE":
             status = "Not allotted"
         elif u.status == "ALLOCATED":
             status = "In stock"
@@ -363,7 +368,7 @@ def coupon_list(request):
                      "purpose": i.get_purpose_display() if i else None, "coach": i.coach.name if i else None,
                      "issued_at": d(i.created_at) if i else None, "expires_on": d(i.expires_on) if i else None,
                      "friend": v.visitor.name if v else None, "friend_id": v.visitor_id if v else None,
-                     "can_reassign": bool(i and not v)})
+                     "can_reassign": bool(i and not v), "is_active": u.is_active, "off_reason": u.off_reason if u.status != "ISSUED" else ""})
     return Response({"total": total, "counts": counts, "page": page, "pages": pages, "size": size, "results": rows,
                      "statuses": [[k, l] for k, l in COUPON_STATUS if not (club and k == "free")]})
 
@@ -605,8 +610,19 @@ def _today(club):
     }
 
 
+def _runs(nums):
+    out, prev = [], None
+    for n in nums:
+        if prev is None or n != prev + 1:
+            out.append([n, n])
+        else:
+            out[-1][1] = n
+        prev = n
+    return out
+
+
 def _stock_info(club):
-    stock = CouponUnit.objects.filter(club=club, status="ALLOCATED").count()
+    stock = CouponUnit.objects.filter(USABLE_Q, club=club).count()
     last30 = CouponIssue.objects.filter(club=club, created_at__date__gte=timezone.localdate() - timedelta(days=29)).count()
     per_day = last30 / 30
     return {"stock": stock, "days_left": round(stock / per_day) if per_day else None, "issued_30": last30}
@@ -652,10 +668,12 @@ def dash(request):
                     "stock": _stock_info(club), "coaches": _coach_rank(club, start, end), "today": _today(club),
                     "setup": steps, "setup_done": all(s["done"] for s in steps)})
         ranges = defaultdict(list)
-        for code, num in CouponUnit.objects.filter(club=club, status="ALLOCATED").values_list("batch__code", "number").order_by("batch__code", "number"):
-            ranges[code].append(num)
-        out["stock"]["batches"] = [{"batch": b, "count": len(n), "first": n[0], "last": n[-1]} for b, n in ranges.items()]
-        out["stock"]["valid_days"] = sorted(set(PrintBatch.objects.filter(units__club=club, units__status="ALLOCATED").values_list("valid_days", flat=True).distinct()))
+        for code, color, vd, num in CouponUnit.objects.filter(USABLE_Q, club=club).values_list("batch__code", "batch__color", "batch__valid_days", "number").order_by("batch__code", "number"):
+            ranges[(code, color, vd)].append(num)
+        out["stock"]["batches"] = [{"batch": b, "color": c, "valid_days": vd, "count": len(n), "first": n[0], "last": n[-1], "runs": len(_runs(n))}
+                                   for (b, c, vd), n in ranges.items()]
+        out["stock"]["valid_days"] = sorted({vd for (_, _, vd) in ranges})
+        out["stock"]["off"] = CouponUnit.objects.filter(OFF_Q, club=club, status="ALLOCATED").count()
         return Response(out)
     if not request.user.is_admin:
         raise Rule("Choose a club first.")
@@ -677,7 +695,7 @@ def _admin_extras(start, end):
     converted = dict(_between(Trial.objects.filter(customer__cvc__isnull=False), "created_at", start, end)
                      .values_list("club").annotate(n=Count("id")).values_list("club", "n"))
     cvc = _count_by_club(CvcMembership.objects.all(), start=start, end=end)
-    stock = dict(CouponUnit.objects.filter(status="ALLOCATED", club__isnull=False).values_list("club").annotate(n=Count("id")).values_list("club", "n"))
+    stock = dict(CouponUnit.objects.filter(USABLE_Q, club__isnull=False).values_list("club").annotate(n=Count("id")).values_list("club", "n"))
     last_issue = dict(CouponIssue.objects.values_list("club").annotate(m=Count("id")).values_list("club", "m"))
     recent = set(CouponIssue.objects.filter(created_at__date__gte=today - timedelta(days=6)).values_list("club", flat=True)) | \
         set(ReferralVisit.objects.filter(created_at__date__gte=today - timedelta(days=6)).values_list("club", flat=True))
@@ -721,12 +739,13 @@ def _admin_extras(start, end):
         attention.insert(0, {"kind": "resets", "level": "bad", "title": f"{resets} password reset{'s' if resets > 1 else ''}",
                              "text": "Club Owners waiting for a temporary password"})
     units = dict(CouponUnit.objects.values_list("status").annotate(n=Count("id")).values_list("status", "n"))
+    off = dict(CouponUnit.objects.filter(OFF_Q).exclude(status="ISSUED").values_list("status").annotate(n=Count("id")).values_list("status", "n"))
     rows.sort(key=lambda r: (not r["is_active"], -(r["conversion"] or -1), -r["visits"]))
     active = [c for c in clubs if c.is_active]
     used = CouponIssue.objects.filter(visit__isnull=False).count()
     expired = CouponIssue.objects.filter(visit__isnull=True, expires_on__lt=today).count()
     return {"clubs": rows, "attention": attention[:60],
-            "inventory": {"printed": sum(units.values()), "with_clubs": units.get("ALLOCATED", 0), "issued": units.get("ISSUED", 0),
-                          "free": units.get("FREE", 0), "batches": PrintBatch.objects.count(),
+            "inventory": {"printed": sum(units.values()), "with_clubs": units.get("ALLOCATED", 0) - off.get("ALLOCATED", 0), "issued": units.get("ISSUED", 0),
+                          "free": units.get("FREE", 0) - off.get("FREE", 0), "off": sum(off.values()), "batches": PrintBatch.objects.count(),
                           "used": used, "expired": expired, "waiting": max(0, units.get("ISSUED", 0) - used - expired)},
             "logins": {"seen": logged_week, "total": len(active)}}
