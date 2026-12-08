@@ -403,7 +403,6 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset, want }) {
       {head("Day 1 and Day 2 done", "good", `${d.visitor}, invited by ${d.holder}`, d.days.sort((a, b) => a.day - b.day).map((x) => `Day ${x.day} ${dshort(x.at)}`).join(" · "))}
       <Steps done={nx === "cvc" ? 6 : nx === "in_trial" || nx === "trial_done" ? 5 : 4} now={nx === "trial_done" ? 5 : 4} />
       {nx === "none" && <div className="rowflex"><button className="btn gold" disabled={busy} onClick={async () => { if (await call("trials", { customer: d.visitor_id }, `3-day trial started for ${d.visitor}.`)) refresh(); }}>Start 3-day trial for {d.visitor}</button><button className="btn ghost" onClick={reset}>Not now</button></div>}
-      {nx === "trial_elsewhere" && <div className="alert info">Mobile {mob(d.visitor_mobile)} has already had a 3-day trial. One trial per mobile number.</div>}
       {nx === "in_trial" && <div className="rowflex"><span className="pill warn">Trial in progress</span><button className="btn ghost sm" onClick={() => ctx.go("trials")}>Mark attendance</button></div>}
       {nx === "trial_done" && <div className="rowflex"><span className="pill warn">Trial completed</span><button className="btn gold sm" onClick={() => ctx.go("cvc", d.visitor_id)}>Convert to CVC</button></div>}
       {nx === "cvc" && <span className="pill good" style={{ alignSelf: "flex-start" }}>CVC member</span>}
@@ -448,24 +447,26 @@ function DeskResult({ ctx, d, flash, refresh, reset, choose, preset, want }) {
 function VisitForm({ ctx, d, onDone }) {
   const [m, setM] = useState("");
   const [name, setName] = useState("");
-  const [found, setFound] = useState(null);
+  const [found, setFound] = useState([]);      // everyone in the club on this number (a family can share one)
+  const [pick, setPick] = useState("new");     // a customer id, or "new" for someone new on this number
   const [run, busy] = useAction();
   const [err, setErr] = useState("");
   const digits = m.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
   useEffect(() => {
-    setFound(null);
+    setFound([]); setPick("new");
     if (digits.length !== 10) return;
     let live = true;
-    api(`customers?limit=5&q=${digits}`, { club: ctx.club }).then((r) => { if (live) setFound(r.find((c) => c.mobile === digits) || false); }).catch(() => {});
+    api(`customers?limit=20&q=${digits}`, { club: ctx.club }).then((r) => { if (live) setFound(r.filter((c) => c.mobile === digits)); }).catch(() => {});
     return () => { live = false; };
   }, [digits, ctx.club]);
   async function save(e) {
     e.preventDefault();
     setErr("");
     if (!/^[6-9]\d{9}$/.test(digits)) { setErr("Enter the friend's 10-digit mobile number starting with 6, 7, 8 or 9."); return; }
-    if (!found && !name.trim()) { setErr("Enter the friend's name."); return; }
+    if (pick === "new" && !name.trim()) { setErr("Enter the friend's name."); return; }
     try {
-      const r = await api("visits", { method: "POST", club: ctx.club, body: { club: ctx.club, issue: d.issue, visitor_mobile: digits, visitor_name: name.trim(), day1: true } });
+      const body = pick === "new" ? { visitor_mobile: digits, visitor_name: name.trim() } : { visitor: pick };
+      const r = await api("visits", { method: "POST", club: ctx.club, body: { club: ctx.club, issue: d.issue, day1: true, ...body } });
       onDone(r);
     } catch (x) { setErr(x.message); }
   }
@@ -473,12 +474,25 @@ function VisitForm({ ctx, d, onDone }) {
     <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="rowflex">
         <Field label="Friend's mobile" id="vm" kind="mobile" value={m} onChange={(e) => setM(e.target.value)} placeholder="10 digits" autoComplete="off" />
-        {found ? <div style={{ flex: "1 1 180px" }}><span className="muted">Already a customer</span><div className="big" style={{ fontSize: 16 }}>{found.name} <span className={"pill " + STAGE_PILL[found.stage]}>{found.stage}</span></div></div>
-          : <Field label="Friend's name" id="vn" kind="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoComplete="off" />}
+        {pick === "new" && <Field label={found.length ? "Name of the new person" : "Friend's name"} id="vn" kind="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoComplete="off" />}
       </div>
+      {found.length > 0 && (
+        <div className="fam">
+          <span className="lbl">{found.length === 1 ? "Already registered on this number" : `${found.length} people share this number`}: who is visiting?</span>
+          {found.map((c) => (
+            <label key={c.id} className={"fam-opt" + (pick === c.id ? " on" : "")}>
+              <input type="radio" name="fam" checked={pick === c.id} onChange={() => setPick(c.id)} />
+              <b>{c.name}</b><span className={"pill " + STAGE_PILL[c.stage]}>{c.stage}</span>
+            </label>))}
+          <label className={"fam-opt" + (pick === "new" ? " on" : "")}>
+            <input type="radio" name="fam" checked={pick === "new"} onChange={() => setPick("new")} />
+            <b>Someone new on this number</b><span className="muted">e.g. a family member</span>
+          </label>
+        </div>
+      )}
       {err && <div className="alert bad">{err}</div>}
       <button className="btn" disabled={busy}>Register friend &amp; record Day 1</button>
-      <p className="muted">A person can be a referral visitor only once, ever. People who have had a trial or are CVC members can't use referral coupons.</p>
+      <p className="muted">A person can be a referral visitor only once, ever. People who have had a trial or are CVC members can't use referral coupons. Family members can share one mobile number.</p>
     </form>
   );
 }
@@ -513,7 +527,7 @@ export function IssueFlow({ ctx, d, reset, preset, want, reassign, onCancel, onF
   const headId = ((coaches.data || []).find((c) => c.is_head && c.is_active) || {}).id;
   const coachId = cust && cust.coach ? cust.coach : coach || headId || "";
   const purposes = cust ? cust.purposes : [
-    { key: "TRIAL", label: "3 Days Trial", hint: "Starts the trial · once per mobile number, ever", locked: false, state: "Available" },
+    { key: "TRIAL", label: "3 Days Trial", hint: "Starts the trial · once per person, ever", locked: false, state: "Available" },
     { key: "CVC", label: "CVC Membership", hint: "Needs a completed trial", locked: true, state: "Locked" },
     { key: "WEEKLY", label: "Weekly Results", hint: "CVC members with an approved award", locked: true, state: "Locked" },
   ];
@@ -585,7 +599,7 @@ export function IssueFlow({ ctx, d, reset, preset, want, reassign, onCancel, onF
         <span className="lbl">Coupon is for</span>
         {cust && cust.open_coupon && <div className="alert bad"><b>No new coupon yet.</b> {cust.open_coupon.message}</div>}
         <div className="pick">{purposes.map((p) => (
-          <button key={p.key} className={purpose === p.key ? "on" : ""} disabled={p.locked} onClick={() => setPurpose(p.key)}><span className="t"><b>{p.label}</b><i>{p.key === "TRIAL" ? "Starts the trial · once per mobile number, ever" : p.hint}</i></span><span className={"pill " + (p.locked ? "grey" : purpose === p.key ? "gold" : "good")}>{purpose === p.key && !p.locked ? "Selected" : p.state}</span></button>
+          <button key={p.key} className={purpose === p.key ? "on" : ""} disabled={p.locked} onClick={() => setPurpose(p.key)}><span className="t"><b>{p.label}</b><i>{p.key === "TRIAL" ? "Starts the trial · once per person, ever" : p.hint}</i></span><span className={"pill " + (p.locked ? "grey" : purpose === p.key ? "gold" : "good")}>{purpose === p.key && !p.locked ? "Selected" : p.state}</span></button>
         ))}</div>
       </div>
     </div>

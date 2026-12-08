@@ -221,6 +221,7 @@ export function Customer({ ctx, arg }) {
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><p className="h2">{c.name}</p><span style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>{canDelete(c, ctx) && <button className="chip" onClick={() => setDeleting(true)}>Delete</button>}<button className="chip" onClick={() => setEditing(true)}>Edit</button></span></div>
           <p className="muted">{c.mobile} · Coach: {c.coach_name || "not assigned"}</p>
           <p className="muted" style={{ margin: 0 }}>{source}</p>
+          {c.family?.length > 0 && <p className="fam-line">Also on this number: {c.family.map((x, i) => <span key={x.id}>{i ? ", " : ""}<button className="linkbtn" onClick={() => ctx.go("customer", x.id)}>{x.name}</button></span>)}</p>}
           <div className="chips"><span className={"tag " + (c.stage === "CVC member" ? "" : c.stage === "New" ? "grey" : "gold")}>{c.stage}</span></div>
           {c.notes && <p className="muted">{c.notes}</p>}
         </div>

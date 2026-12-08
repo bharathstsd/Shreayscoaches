@@ -876,11 +876,12 @@ def customers(request):
         if invite:      # check the coupon before creating anyone
             issue = find_issue_by_number(club, invite, data.get("invite_batch"))
             _check_issue_usable(issue)
-            if clean_mobile(data.get("mobile")) == issue.customer.mobile:
+            nm = person_name(data, "name", label="Customer name", max_len=120)
+            if clean_mobile(data.get("mobile")) == issue.customer.mobile and nm.lower() == issue.customer.name.lower():
                 raise Rule(f"{issue.unit.label()} belongs to {issue.customer.name}. A customer can't use their own coupon.")
-            _check_new_visitor(request, club, clean_mobile(data.get("mobile")))
+            _check_new_visitor(request, club, clean_mobile(data.get("mobile")), nm)
         if source == "EXTERNAL":
-            _check_new_visitor(request, club, clean_mobile(data.get("mobile")))
+            _check_new_visitor(request, club, clean_mobile(data.get("mobile")), person_name(data, "name", label="Customer name", max_len=120))
         c = create_customer(request, club, data)
         c.source = source
         c.referrer_name = text(data, "referrer_name", False, max_len=120) if source == "EXTERNAL" else ""
@@ -913,19 +914,22 @@ def _dob(v):
     return dt
 
 
-def _no_dup_mobile(club, mobile, exclude=None):
-    other = Customer.objects.filter(club=club, mobile=mobile, is_deleted=False).exclude(pk=exclude).first()
+def _no_dup_person(club, name, mobile, exclude=None):
+    """Family members may share one mobile number. Only the same name on the same number is a duplicate."""
+    other = Customer.objects.filter(club=club, mobile=mobile, name__iexact=name, is_deleted=False).exclude(pk=exclude).first()
     if other:
-        raise Rule(f"{other.name} already uses mobile {mobile} in this club. Open that customer instead.")
+        raise Rule(f"{other.name} is already registered with mobile {mobile}. Open that customer instead, "
+                   f"or use a different name for another family member.")
 
 
 def create_customer(request, club, data):
     mobile = clean_mobile(data.get("mobile"))
-    _no_dup_mobile(club, mobile)
+    name = person_name(data, "name", label="Customer name", max_len=120)
+    _no_dup_person(club, name, mobile)
     gender = text(data, "gender", False, max_len=10)
     if gender and gender not in ("Female", "Male", "Other"):
         raise Rule("Choose Female, Male or Other.")
-    return Customer.objects.create(club=club, name=person_name(data, "name", label="Customer name", max_len=120), mobile=mobile,
+    return Customer.objects.create(club=club, name=name, mobile=mobile,
                                    gender=gender, dob=_dob(data.get("dob")), notes=text(data, "notes", False, max_len=2000),
                                    coach=coach_for(club, data.get("coach"), required=False), created_by=request.user)
     # coach_for falls back to the Head coach when none is picked
@@ -958,10 +962,11 @@ def customer_detail(request, pk):
     if "mobile" in data:
         m = clean_mobile(data.get("mobile"))
         if m != c.mobile:
-            _no_dup_mobile(c.club, m, exclude=c.pk)
             if hasattr(c, "trial") or c.visits.exists() or c.issues.exists():
                 raise Rule("This customer already has a trial, a visit or coupons, so their mobile can't be changed.")
         c.mobile = m
+    if "name" in data or "mobile" in data:
+        _no_dup_person(c.club, c.name, c.mobile, exclude=c.pk)
     for f in ("gender", "notes"):
         if f in data:
             setattr(c, f, text(data, f, False, max_len=2000))
@@ -984,11 +989,7 @@ def _start_trial(request, cust):
         raise Rule(f"{cust.name} has already taken the 3-day trial.")
     if hasattr(cust, "cvc"):
         raise Rule(f"{cust.name} is already a CVC member.")
-    # one trial per mobile number, ever, across all clubs
-    other = Trial.objects.filter(customer__mobile=cust.mobile).exclude(customer=cust).select_related("club", "customer").first()
-    if other:
-        where = f" ({other.customer.name}, {other.club.name})" if other.club_id == cust.club_id or request.user.is_admin else " at another club"
-        raise Rule(f"Mobile {cust.mobile} has already had a 3-day trial{where}. One trial per mobile number.")
+    # one trial per person (family members sharing a mobile each get their own)
     return Trial.objects.create(customer=cust, club=cust.club, created_by=request.user)
 
 
@@ -1311,13 +1312,15 @@ def visits(request):
             visitor = customer_for(club, data.get("visitor"))
         else:
             mob = clean_mobile(data.get("visitor_mobile"))
-            visitor = Customer.objects.filter(club=club, mobile=mob, is_deleted=False).first()
+            nm = person_name(data, "visitor_name", label="Friend's name", max_len=120)
+            # a family can share one number: the same name on that number is the same person, a new name is a new person
+            visitor = Customer.objects.filter(club=club, mobile=mob, name__iexact=nm, is_deleted=False).first()
             if not visitor:
                 _check_issue_usable(issue)
-                if mob == inviter.mobile:
-                    raise Rule(f"This is {inviter.name}'s own number. A customer can't use their own coupon. It's meant for a friend.")
-                _check_new_visitor(request, club, mob)
-                visitor = create_customer(request, club, {"name": person_name(data, "visitor_name", label="Friend's name", max_len=120), "mobile": mob})
+                if mob == inviter.mobile and nm.lower() == inviter.name.lower():
+                    raise Rule(f"This is {inviter.name}. A customer can't use their own coupon. It's meant for a friend.")
+                _check_new_visitor(request, club, mob, nm)
+                visitor = create_customer(request, club, {"name": nm, "mobile": mob})
                 audit(request, "create", "customer", visitor, after=customer_json(visitor))
         v = register_visit(request, club, issue, visitor, data.get("coach"), bool(data.get("day1")))
     return Response(visit_json(v), status=201)
@@ -1336,9 +1339,9 @@ def register_visit(request, club, issue, visitor, coach_id=None, day1=False):
     """Link a friend to the coupon that brought them (and optionally record Day 1). Call inside a transaction."""
     _check_issue_usable(issue)
     inviter = issue.customer
-    if visitor.id == inviter.id or visitor.mobile == inviter.mobile:
-        raise Rule(f"This is {inviter.name}'s own number. A customer can't use their own coupon. It's meant for a friend.")
-    _check_new_visitor(request, club, visitor.mobile, exclude=visitor)
+    if visitor.id == inviter.id:
+        raise Rule(f"This is {inviter.name}. A customer can't use their own coupon. It's meant for a friend.")
+    _check_new_visitor(request, club, visitor.mobile, visitor.name, person=visitor)
     coach = coach_for(club, coach_id) if coach_id else (issue.coach if issue.coach.is_active else coach_for(club, None))
     v = ReferralVisit.objects.create(issue=issue, visitor=visitor, club=club, coach=coach, inviter_name=inviter.name,
                                      inviter_mobile=inviter.mobile, created_by=request.user)
@@ -1372,16 +1375,19 @@ def find_issue_by_number(club, number, batch=None):
     return CouponIssue.objects.select_for_update().select_related("customer", "unit__batch").get(unit=u)
 
 
-def _check_new_visitor(request, club, mobile, exclude=None):
-    """A person (by mobile) can be a referral visitor only once, ever, and not if they're already a member.
+def _check_new_visitor(request, club, mobile, name, person=None):
+    """A person can be a referral visitor only once, ever, and not if they're already a member.
+    A person is a customer record, or the same name on the same mobile (family members share numbers).
     Details of another club are shown to the Super Admin only."""
-    prev = ReferralVisit.objects.filter(visitor__mobile=mobile).select_related("visitor", "club", "issue__unit__batch").first()
+    who = Q(visitor__mobile=mobile, visitor__name__iexact=name) | (Q(visitor=person) if person else Q())
+    prev = ReferralVisit.objects.filter(who).select_related("visitor", "club", "issue__unit__batch").first()
     if prev:
         if prev.club_id == club.id or request.user.is_admin:
             raise Rule(f"{prev.visitor.name} has already visited as a friend ({prev.coupon_label().lower() if prev.is_complimentary else 'coupon ' + prev.coupon_label()} at {prev.club.name}, "
                        f"{timezone.localtime(prev.created_at):%d %b %Y}). A person can be a referral visitor only once.")
-        raise Rule("This mobile number has already been used for a referral visit at another club. A person can be a referral visitor only once.")
-    if Trial.objects.filter(customer__mobile=mobile).exists() or CvcMembership.objects.filter(customer__mobile=mobile).exists():
+        raise Rule("This person has already been a referral visitor at another club. A person can be a referral visitor only once.")
+    cq = Q(customer__mobile=mobile, customer__name__iexact=name) | (Q(customer=person) if person else Q())
+    if Trial.objects.filter(cq).exists() or CvcMembership.objects.filter(cq).exists():
         raise Rule("This person has already had a trial or is a CVC member. Referral coupons are for new people.")
 
 

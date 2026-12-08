@@ -34,8 +34,6 @@ def _person_next(c):
     t = c.trial if hasattr(c, "trial") else None
     if t:
         return "trial_done" if t.is_completed else "in_trial"
-    if Trial.objects.filter(customer__mobile=c.mobile).exists():
-        return "trial_elsewhere"
     return "none"
 
 

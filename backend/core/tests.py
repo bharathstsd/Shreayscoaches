@@ -135,16 +135,25 @@ class FlowTests(FlowBase):
         self.assertIn("7 days", self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": old}, format="json").data["error"])
         self.assertIn("future", self.ow.post("/api/cvc", {"customer": self.ravi, "start_date": future}, format="json").data["error"])
 
-    def test_one_trial_per_mobile_across_clubs(self):
+    def test_family_members_share_a_mobile(self):
         self.ow.post("/api/trials", {"customer": self.ravi}, format="json")
-        owb = self.as_(self.owner_b)
-        other_name = self.customer(owb, "Ravi Kumar", "9848012345", self.coach_b)    # same mobile, different spelling
-        r = owb.post("/api/trials", {"customer": other_name}, format="json")
-        self.assertEqual(r.status_code, 400)
-        self.assertIn("One trial per mobile", r.data["error"])
-        # the same mobile can't be added twice in one club
-        r = self.ow.post("/api/customers", {"name": "Ravi's wife", "mobile": "9848012345"}, format="json")
-        self.assertIn("already uses mobile", r.data["error"])
+        # a family member on the same number is a separate customer with their own trial
+        r = self.ow.post("/api/customers", {"name": "Lakshmi", "mobile": "9848012345"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        wife = r.data["id"]
+        self.assertNotEqual(wife, self.ravi)
+        self.assertEqual(self.ow.post("/api/trials", {"customer": wife}, format="json").status_code, 201)
+        self.assertEqual([x["name"] for x in self.ow.get(f"/api/customers/{wife}").data["family"]], ["Ravi"])
+        # and can use Ravi's coupon as a friend
+        i = self.issue(self.ow, self.ravi, 3).data
+        self.assertIn("own coupon", self.ow.post("/api/visits", {"issue": i["id"], "visitor_mobile": "9848012345", "visitor_name": "Ravi"}, format="json").data["error"])
+        r = self.ow.post("/api/visits", {"issue": i["id"], "visitor_mobile": "9848012345", "visitor_name": "Anil"}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        # the same name on the same number is the same person: not added twice
+        r = self.ow.post("/api/customers", {"name": "ravi", "mobile": "9848012345"}, format="json")
+        self.assertIn("already registered", r.data["error"])
+        # a bad number is still refused
+        self.assertIn("10-digit", self.ow.post("/api/customers", {"name": "Anu", "mobile": "12345"}, format="json").data["error"])
 
     def test_visit_self_referral_and_same_club(self):
         iss = self.issue(self.ow, self.ravi, 1).data
@@ -241,7 +250,7 @@ class V2Tests(FlowBase):
         owb = self.as_(self.owner_b)
         r = self.ow.post("/api/visits", {"issue": i2["id"], "visitor_mobile": "9701100223", "visitor_name": "Kavya"}, format="json")
         self.assertIn("only once", r.data["error"])
-        r = self.ow.post("/api/visits", {"issue": i2["id"], "visitor_mobile": "9848012345", "visitor_name": "x"}, format="json")
+        r = self.ow.post("/api/visits", {"issue": i2["id"], "visitor_mobile": "9848012345", "visitor_name": "Ravi"}, format="json")
         self.assertIn("already had a trial", r.data["error"])    # Ravi started a trial with coupon #1
         d = self.ow.get("/api/desk?number=1").data
         self.assertEqual((d["state"], d["can_d2"]), ("d1", False))
@@ -329,7 +338,7 @@ class V3Tests(FlowBase):
         owb = self.as_(self.owner_b)
         self.assertIsNone(owb.get("/api/desk?number=1").data["club"])
         self.alloc(self.ad, self.b["id"], self.owner_b.club, 51, 60)     # self.b is the batch here
-        kav_b = self.customer(owb, "Kavya B", "9701100223", self.coach_b)
+        kav_b = self.customer(owb, "Kavya", "9701100223", self.coach_b)
         ib = owb.post("/api/issues", {"customer": self.customer(owb, "Sita", "9000011111", self.coach_b), "unit": self.unit(self.b["code"], 51),
                                       "purpose": "TRIAL", "coach": self.coach_b.id}, format="json").data
         err = owb.post("/api/visits", {"issue": ib["id"], "visitor": kav_b}, format="json").data["error"]

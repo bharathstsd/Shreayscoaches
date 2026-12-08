@@ -178,9 +178,6 @@ def customer_dates(request, pk):
             if not t:
                 if ts in ("keep", None):
                     raise Rule("Enter the trial start date first.")
-                other = Trial.objects.filter(customer__mobile=c.mobile).exclude(customer=c).first()
-                if other:
-                    raise Rule(f"Mobile {c.mobile} has already had a 3-day trial. One trial per mobile number.")
                 if cvc:
                     raise Rule(f"{c.name} is already a CVC member.")
                 t = Trial.objects.create(customer=c, club=c.club, start_date=ts, created_by=request.user, created_at=at(ts))
@@ -240,17 +237,27 @@ def _first_record(c):
 
 # ------------------------------------------------------------------------------------------------ old coupons
 def _person(request, club, name, mobile, on, who, coach=None):
-    """An existing customer of this club (by mobile) or a new one, with their joined date moved back if needed."""
+    """An existing customer of this club or a new one, with their joined date moved back if needed.
+    Family members can share a mobile, so a person is found by mobile + name."""
     try:
         m = clean_mobile(mobile)
     except Rule as e:
         raise Rule(f"{who} mobile: {str(e.detail).rstrip('.')}." if str(mobile or "").strip() else f"Enter the {who.lower()} mobile.")
-    c = Customer.objects.select_for_update().filter(club=club, mobile=m, is_deleted=False).first()
-    if not c:
-        elsewhere = Customer.objects.filter(mobile=m, is_deleted=False).exclude(club=club).first()
-        if elsewhere:
-            raise Rule(f"{who} mobile {m} belongs to a customer of another club.")
+    on_number = Customer.objects.select_for_update().filter(club=club, mobile=m, is_deleted=False)
+    if str(name or "").strip():
         nm = person_name({"n": name}, "n", label=f"{who} name")
+        c = on_number.filter(name__iexact=nm).first()
+    else:                                   # no name given: fine only if one person uses this number
+        found = list(on_number[:2])
+        if len(found) > 1:
+            raise Rule(f"More than one customer uses mobile {m}. Enter the {who.lower()} name too.")
+        c = found[0] if found else None
+        nm = None
+    if not c:
+        elsewhere = Customer.objects.filter(mobile=m, name__iexact=nm or "", is_deleted=False).exclude(club=club).first() if nm else None
+        if elsewhere:
+            raise Rule(f"{who} {nm} ({m}) is a customer of another club.")
+        nm = nm or person_name({"n": name}, "n", label=f"{who} name")
         c = Customer.objects.create(club=club, name=nm, mobile=m, coach=coach or coach_for(club, None, required=False),
                                     created_by=request.user, created_at=at(on))
         audit(request, "create", "customer", c, after={"name": c.name, "mobile": c.mobile, "past_entry": True})
@@ -305,8 +312,6 @@ def backfill_one(request, club, row):
     if purpose == "TRIAL":
         t = getattr(holder, "trial", None) if hasattr(holder, "trial") else None
         if not t:
-            if Trial.objects.filter(customer__mobile=holder.mobile).exists():
-                raise Rule(f"Mobile {holder.mobile} has already had a 3-day trial.")
             t = Trial.objects.create(customer=holder, club=club, start_date=issued, created_by=request.user, created_at=at(issued))
             note = "trial started"
         if hasattr(t, "coupon"):
@@ -341,9 +346,9 @@ def backfill_one(request, club, row):
     if has_friend:
         on = d1 or issued
         friend = _person(request, club, row.get("friend_name"), row.get("friend_mobile"), on, "Friend's", coach=coach)
-        if friend.mobile == holder.mobile:
-            raise Rule("The friend's mobile is the same as the coupon holder's.")
-        prev = ReferralVisit.objects.filter(visitor__mobile=friend.mobile).first()
+        if friend.id == holder.id:
+            raise Rule("The friend is the same person as the coupon holder.")
+        prev = ReferralVisit.objects.filter(visitor=friend).first()
         if prev:
             raise Rule(f"{friend.name} ({friend.mobile}) has already visited with another coupon. A person can use only one.")
         v = ReferralVisit.objects.create(issue=issue, visitor=friend, club=club, coach=coach, inviter_name=holder.name,

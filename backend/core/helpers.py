@@ -361,6 +361,7 @@ def customer_json(c, full=False):
         out["cvc"] = {"id": c.cvc.id, "start_date": d(c.cvc.start_date)} if hasattr(c, "cvc") else None
         out["purposes"] = eligibility(c)
         oc = open_coupon(c)
+        out["family"] = [{"id": f.id, "name": f.name} for f in Customer.objects.filter(club_id=c.club_id, mobile=c.mobile, is_deleted=False).exclude(pk=c.pk).order_by("name")[:10]]
         out["open_coupon"] = {"coupon": oc.unit.label(), "color": oc.unit.batch.color, "purpose": oc.get_purpose_display(),
                               "message": open_coupon_msg(c, oc)} if oc else None
         out["coupons"] = [issue_json(i) for i in c.issues.select_related("unit__batch", "coach").all()]

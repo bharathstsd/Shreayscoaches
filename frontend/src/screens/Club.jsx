@@ -114,7 +114,7 @@ export function Trials({ ctx }) {
     <>
       <ProgramTabs ctx={ctx} current="trials" />
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <p className="muted" style={{ maxWidth: "62ch", margin: 0 }}>One trial per mobile number. Mark each day when they attend: in order, one day per date. After Day 3 the trial is complete and they can join CVC.</p>
+        <p className="muted" style={{ maxWidth: "62ch", margin: 0 }}>One trial per person. Mark each day when they attend: in order, one day per date. After Day 3 the trial is complete and they can join CVC.</p>
         <button className="btn" style={{ width: "auto" }} onClick={() => setStarting(true)}>+ Start a trial</button>
       </div>
       <div className="fchips">
