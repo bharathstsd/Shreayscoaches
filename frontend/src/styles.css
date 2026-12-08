@@ -773,3 +773,6 @@ td.acts-cell .chip{margin-left:4px;padding:5px 10px;font-size:12.5px;min-height:
 .dr-row .cpn-num{flex:none;font-size:12.5px;min-width:136px;text-align:center}
 .dr-t{flex:1;min-width:0;display:flex;flex-direction:column}
 .dr-t b{font-weight:600}.dr-t i{font-style:normal;font-size:12.5px;color:var(--muted)}
+.tc-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.tc-head .pill{max-width:100%;white-space:normal;text-align:right}
+.pd-hint{margin:0;align-self:end;padding-bottom:8px;font-size:12.5px}

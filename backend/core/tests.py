@@ -782,6 +782,10 @@ class PastRecordsTests(FlowBase):
         self.assertIn("Joined date", self.ow.post(f"/api/past/dates/{b.id}", {"joined": self.ago(2)}, format="json").data["error"])
         r = self.ow.post(f"/api/past/dates/{b.id}", {"d2": ""}, format="json")                # clear Day 2
         self.assertIsNone(r.data["visit"]["d2"])
+        r = self.ow.post(f"/api/past/dates/{b.id}", {"joined": self.ago(35), "d1": self.ago(35), "d2": self.ago(34)}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)        # Day 1 before the coupon's date: the coupon date moves back
+        i = CouponIssue.objects.get(visit__visitor=b)
+        self.assertEqual(timezone.localtime(i.created_at).date(), timezone.localdate() - timedelta(days=35))
         self.assertEqual(self.sp.post(f"/api/past/dates/{b.id}", {"d2": self.ago(20)}, format="json").status_code, 403)
 
     def test_excel_import_checks_then_brings_in(self):
@@ -854,6 +858,7 @@ class TrialAfterComplimentaryTests(FlowBase):
         t = self.ow.post("/api/trials", {"customer": friend.id}, format="json").data
         self.assertFalse(t["can_mark"])
         self.assertIn("from tomorrow", t["label"])
+        self.assertTrue(t["comp_today"])
         r = self.ow.patch(f"/api/trials/{t['id']}", {"mark": 1}, format="json")
         self.assertIn("complimentary visit was today", r.data["error"])
 

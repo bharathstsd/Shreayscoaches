@@ -58,6 +58,13 @@ function Dates({ ctx }) {
   );
 }
 
+// "2026-11-27" -> "2026-11-28"
+function nextDay(iso) {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function DateCard({ ctx, r, onSaved }) {
   const start = useMemo(() => ({
     joined: r.joined || "", d1: r.visit?.d1 || "", d2: r.visit?.d2 || "",
@@ -68,12 +75,18 @@ function DateCard({ ctx, r, onSaved }) {
   const [run, busy] = useAction();
   const max = todayIso();
   const changed = Object.keys(f).filter((k) => f[k] !== start[k]);
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const set = (k) => (e) => {
+    const v = e.target.value;
+    // Joined the club fills the complimentary Day 1 (same day) and Day 2 (next day); both stay editable.
+    if (k === "joined" && v && r.visit) {
+      const next = nextDay(v);
+      setF({ ...f, joined: v, d1: v, d2: next <= max ? next : "" });
+    } else setF({ ...f, [k]: v });
+  };
   // quick checks before saving (the server checks again)
   let warn = "";
   if (f.d2 && !f.d1) warn = "Day 2 needs a Day 1 date.";
   else if (f.d1 && f.d2 && f.d2 <= f.d1) warn = "Day 2 must be on a later date than Day 1.";
-  else if (r.visit?.issued && f.d1 && f.d1 < r.visit.issued) warn = `Day 1 can't be before the coupon was given (${short(r.visit.issued)}).`;
   else if ((f.t1 || f.t2 || f.t3) && !f.trial_start) warn = "Enter the trial start date.";
   else if ((f.t2 && !f.t1) || (f.t3 && !f.t2)) warn = "Fill trial days in order: Day 1, then Day 2, then Day 3.";
   else if ([f.t1, f.t2, f.t3].filter(Boolean).some((x, i, a) => i && x <= a[i - 1])) warn = "Each trial day must be on a later date than the one before.";
@@ -103,20 +116,20 @@ function DateCard({ ctx, r, onSaved }) {
             : r.coupons_given > 0 ? <span className="pill grey">Gave {r.coupons_given} coupon{r.coupons_given > 1 ? "s" : ""}, no friend yet</span> : null}
         </div>
       )}
+      <div className="pd-row">{D("joined", "Joined the club")}{r.visit && <p className="muted sm pd-hint">Picking this date fills Day 1 (same day) and Day 2 (next day). You can still change them.</p>}</div>
       <div className="past-sec">
         <p className="lbl">{r.visit ? (r.visit.complimentary ? "Complimentary visit (referred, no coupon)" : <>Complimentary visit · <span className="cpn-num" style={{ "--bc": r.visit.color || "#B48A2C" }}>{r.visit.coupon}</span></>) : "Complimentary visit"}</p>
         {r.visit ? <>
           {r.visit.issued && <p className="muted sm" style={{ margin: 0 }}>Coupon given on {short(r.visit.issued)}</p>}
-          <div className="pd-row">{D("d1", "Day 1", { min: r.visit.issued || undefined })}{D("d2", "Day 2", { min: f.d1 || undefined })}</div>
+          <div className="pd-row">{D("d1", "Day 1")}{D("d2", "Day 2")}</div>
         </> : <p className="muted sm" style={{ margin: 0 }}>Not a referred friend. If they came with someone's coupon before the app, add it in “Bring in old coupons”.</p>}
       </div>
       <div className="past-sec">
         <p className="lbl">3-day trial{locked ? " · locked by CVC" : ""}</p>
         {openTrial ? <div className="pd-row four">
-          {D("trial_start", "Started")}{D("t1", "Day 1", { min: f.trial_start || undefined })}{D("t2", "Day 2", { min: f.t1 || undefined })}{D("t3", "Day 3", { min: f.t2 || undefined })}
+          {D("trial_start", "Started")}{D("t1", "Day 1")}{D("t2", "Day 2")}{D("t3", "Day 3")}
         </div> : <button className="linkbtn" style={{ alignSelf: "flex-start", padding: 0 }} onClick={() => setOpenTrial(true)}>+ Add trial dates</button>}
       </div>
-      <div className="pd-row">{D("joined", "Joined the club")}</div>
       {warn && changed.length > 0 && <div className="banner bad">{warn}</div>}
       {changed.length > 0 && (
         <div className="btns"><button className="btn ghost sm" onClick={() => setF(start)}>Cancel</button><button className="btn sm" disabled={busy || !!warn} onClick={save}>Save dates</button></div>

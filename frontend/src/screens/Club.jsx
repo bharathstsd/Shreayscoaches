@@ -65,8 +65,8 @@ export function TrialCard({ ctx, t, onChange, bare }) {
   }
   const body = (
     <>
-      {!bare && <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-        <button className="linkbtn" style={{ padding: 0, fontWeight: 600, textDecoration: "none", color: "var(--ink)" }} onClick={() => ctx.go("customer", t.customer)}>{t.customer_name}</button>
+      {!bare && <div className="tc-head">
+        <button className="linkbtn" style={{ padding: 0, fontWeight: 600, textDecoration: "none", color: "var(--ink)", textAlign: "left" }} onClick={() => ctx.go("customer", t.customer)}>{t.customer_name}</button>
         <span className={"pill " + t.tone}>{t.label}</span></div>}
       {bare && <div className="rowflex"><b style={{ fontSize: 17 }}>3-day trial</b><span className={"pill " + t.tone}>{t.label}</span></div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 6 }}>
@@ -74,6 +74,7 @@ export function TrialCard({ ctx, t, onChange, bare }) {
           <div key={i} className={"tday" + (x ? " on" : t.next_day === i + 1 ? " next" : "")}><b>Day {i + 1}</b><span>{x ? fmtDate(t.days_at[i]) || "Done" : t.next_day === i + 1 ? (t.can_mark ? "Today" : "Tomorrow") : "—"}</span></div>
         ))}
       </div>
+      {t.comp_today && !t.member && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Complimentary visit was today, so Day 1 starts tomorrow.</p>}
       {t.member ? null : t.next_day ? (
         <button className="btn" disabled={!t.can_mark || !mine || busy} onClick={mark}>{t.can_mark ? `Mark Day ${t.next_day} attended` : `Day ${t.next_day} can be marked tomorrow`}</button>
       ) : (

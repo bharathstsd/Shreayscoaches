@@ -154,7 +154,8 @@ def customer_dates(request, pk):
             if n1 and n2 and n2 <= n1:
                 raise Rule("Day 2 must be on a later date than Day 1.")
             if n1 and v.issue_id and n1 < day_of(v.issue.created_at):
-                raise Rule(f"Day 1 can't be before the coupon was given ({day_of(v.issue.created_at):%d/%m/%Y}).")
+                # past records: the friend came before the coupon's recorded date, so the coupon was given that day at the latest
+                CouponIssue.objects.filter(pk=v.issue_id).update(created_at=at(n1))
             for n, new, cur in ((1, n1, cur1), (2, n2, cur2)):
                 if new == cur:
                     continue

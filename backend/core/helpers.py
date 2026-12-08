@@ -383,7 +383,7 @@ def trial_state(t):
     if member:
         label, tone = "Joined CVC", "good"
     elif comp and comp >= today:
-        label, tone = "Complimentary visit done today · trial Day 1 from tomorrow", "warn"
+        label, tone = "Day 1 from tomorrow", "warn"
     elif n_done == 3:
         label, tone = "Completed", "good"
     elif last and (today - last).days >= 2:

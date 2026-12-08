@@ -532,7 +532,7 @@ export function IssueFlow({ ctx, d, reset, preset, want, reassign, onCancel, onF
     </>);
   }
   if (done) {
-    const text = `Hello! ${done.customer_name} has shared a Shreyas Wellness World coupon (${done.coupon}) with you. Bring it to ${ctx.clubName} for two free wellness visits (Day 1 and Day 2). Valid until ${fmtDate(done.expires_on)}.`;
+    const text = `Hello! ${done.customer_name} has shared a free wellness coupon (${done.coupon}) with you. Bring it to ${ctx.clubName} for two free wellness visits (Day 1 and Day 2). Valid until ${fmtDate(done.expires_on)}.`;
     return (<>
       <div className="coupon"><Ticket d={d} /><div><span className="pill good" style={{ alignSelf: "flex-start" }}>Issued</span><span className="big">Given to {done.customer_name} · {done.purpose_label}</span><span className="muted">Valid until <b>{fmtDate(done.expires_on)}</b> · coach {done.coach_name}</span></div></div>
       {done.purpose === "TRIAL" && done.trial && (day1
